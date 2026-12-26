@@ -1,4 +1,5 @@
 import type { Config } from "../config.js";
+import { BrevoMailer } from "./brevo.js";
 import { ConsoleMailer, type Mailer } from "./mailer.js";
 import { ResendMailer } from "./resend.js";
 import { SmtpMailer } from "./smtp.js";
@@ -8,6 +9,8 @@ export function createMailer(config: Config, log: (line: string) => void): Maile
   switch (config.MAILER) {
     case "resend":
       return new ResendMailer(config.RESEND_API_KEY!, config.MAIL_FROM);
+    case "brevo":
+      return new BrevoMailer(config.BREVO_API_KEY!, config.MAIL_FROM);
     case "smtp":
       return new SmtpMailer(config.SMTP_URL!, config.MAIL_FROM);
     default:

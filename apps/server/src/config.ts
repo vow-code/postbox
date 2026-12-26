@@ -8,10 +8,11 @@ const EnvSchema = z.object({
   JWT_SECRET: z.string().min(16, "JWT_SECRET must be at least 16 characters"),
   /** How long a device stays signed in, e.g. 30d, 12h. */
   SESSION_TTL: z.string().regex(/^\d+\s*[smhd]$/, "use a duration like 30d or 12h").default("30d"),
-  /** console: print emails (and show them in the dev inbox). resend / smtp: really send them. */
-  MAILER: z.enum(["console", "resend", "smtp"]).default("console"),
+  /** console: print emails (and show them in the dev inbox). resend / brevo / smtp: really send them. */
+  MAILER: z.enum(["console", "resend", "brevo", "smtp"]).default("console"),
   MAIL_FROM: z.string().default("Postbox <onboarding@resend.dev>"),
   RESEND_API_KEY: z.string().optional(),
+  BREVO_API_KEY: z.string().optional(),
   /** e.g. smtps://user:app-password@smtp.gmail.com:465 */
   SMTP_URL: z.string().optional(),
   APP_URL: z.url().default("http://localhost:5173"),
@@ -35,6 +36,9 @@ const Checked = EnvSchema.superRefine((env, ctx) => {
   if (env.MAILER === "resend" && !env.RESEND_API_KEY) {
     ctx.addIssue({ code: "custom", path: ["RESEND_API_KEY"], message: "is required when MAILER=resend" });
   }
+  if (env.MAILER === "brevo" && !env.BREVO_API_KEY) {
+    ctx.addIssue({ code: "custom", path: ["BREVO_API_KEY"], message: "is required when MAILER=brevo" });
+  }
   if (env.MAILER === "smtp" && !env.SMTP_URL) {
     ctx.addIssue({ code: "custom", path: ["SMTP_URL"], message: "is required when MAILER=smtp" });
   }
@@ -42,8 +46,19 @@ const Checked = EnvSchema.superRefine((env, ctx) => {
 
 export type Config = z.infer<typeof EnvSchema>;
 
+/**
+ * Hosting dashboards often save a left-blank setting as an empty string, so
+ * treat "" as "not set". On Render, APP_URL defaults to the service's own URL.
+ */
+function normalise(env: NodeJS.ProcessEnv): Record<string, string | undefined> {
+  const out: Record<string, string | undefined> = {};
+  for (const [key, value] of Object.entries(env)) out[key] = value?.trim() === "" ? undefined : value;
+  out.APP_URL ??= out.RENDER_EXTERNAL_URL;
+  return out;
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const parsed = Checked.safeParse(env);
+  const parsed = Checked.safeParse(normalise(env));
   if (!parsed.success) {
     const problems = parsed.error.issues.map((i) => `  ${i.path.join(".")}: ${i.message}`).join("\n");
     throw new Error(`Invalid environment configuration:\n${problems}`);

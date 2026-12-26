@@ -2,9 +2,11 @@
 
 By default (`MAILER=console`) Postbox prints emails in the server log and shows them in the yellow dev inbox, so you can develop and demo without an email account. To really send sign-in codes and invites, pick one of these.
 
-## Option A: Gmail (quickest, reaches anyone)
+> **Hosting note:** Render's free plan (and most free hosts) block outgoing SMTP. Gmail SMTP (option A) works on your computer, but on Render use Brevo (option C) or Resend (option B), which send over HTTPS.
 
-Good for development and small demos (Gmail allows about 500 emails a day).
+## Option A: Gmail (quickest locally, reaches anyone)
+
+Good for development on your computer (Gmail allows about 500 emails a day).
 
 1. Your Google account needs 2-Step Verification turned on.
 2. In your Google Account, search for **App passwords**, create one named "Postbox", and copy the 16 letter password (without spaces).
@@ -32,6 +34,23 @@ Good for development and small demos (Gmail allows about 500 emails a day).
 3. Restart `npm run dev`.
 
 With the `onboarding@resend.dev` sender, Resend only delivers to the email address you signed up with. To email anyone, add and verify a domain you own in Resend (it gives you DNS records to add), then set `MAIL_FROM` to an address on that domain, such as `Postbox <hello@yourdomain.com>`.
+
+## Option C: Brevo (free, works on Render, no domain needed)
+
+Brevo's free plan sends 300 emails a day over HTTPS, and you can send from your own Gmail address after verifying it.
+
+1. Sign up at https://www.brevo.com.
+2. Go to **Senders, Domains & Dedicated IPs → Senders → Add a sender**. Enter your name and your Gmail address, then click the confirmation link Brevo emails you.
+3. Go to **SMTP & API → API Keys → Generate a new API key**, name it `postbox`, and copy it (it starts with `xkeysib-`).
+4. Set:
+
+   ```bash
+   MAILER=brevo
+   BREVO_API_KEY=xkeysib-your-key
+   MAIL_FROM="Postbox <YOUR_ADDRESS@gmail.com>"
+   ```
+
+   `MAIL_FROM` must be the sender you verified in step 2. Some providers may put the first emails in spam, because the message comes through Brevo rather than Gmail's own servers.
 
 ## Checking it works
 

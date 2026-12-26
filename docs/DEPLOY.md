@@ -1,42 +1,71 @@
 # Deploying Postbox
 
-Postbox runs as one Node web service: the API serves the built React app and the websocket on the same URL. Render's free web service supports websockets, so it's the default target.
+Postbox runs as one Node web service: the API serves the built React app and the websocket on the same URL. It needs a Postgres database, because free hosting has no lasting disk. This guide uses two free services: **Neon** for the database and **Render** for hosting.
 
-> Production needs a Postgres database, because Render's free services have no lasting disk. Neon's free tier works well.
+## 1. Database: Neon
 
-## 1. Create the database (Neon)
+1. Sign up at https://neon.tech (signing in with GitHub is fine).
+2. Create a project. Name it `postbox`, keep Postgres 16 or newer, and pick the region closest to your Render region (for India, Singapore).
+3. On the project dashboard, open **Connect**. Turn **Connection pooling** off, and copy the connection string. It looks like:
 
-1. Sign up at neon.tech and create a project (any region close to your Render region).
-2. Copy the connection string. It looks like `postgres://user:password@ep-xxx.region.aws.neon.tech/neondb?sslmode=require`.
-3. Keep it for the `DATABASE_URL` setting below. Postbox creates its tables on first start.
+   ```
+   postgresql://neondb_owner:AbC123xyz@ep-cool-name-123456.ap-southeast-1.aws.neon.tech/neondb?sslmode=require
+   ```
 
-For email, either set up real sending (see [EMAIL.md](EMAIL.md)) and set `MAILER`, `MAIL_FROM` and `RESEND_API_KEY` or `SMTP_URL` on Render, or keep `DEMO_OUTBOX=true` so sign-in codes show inside the app for a demo.
+   This is your `DATABASE_URL`. Treat it like a password. Postbox creates its tables on first start.
 
-## 2. Render (recommended)
+## 2. Hosting: Render
 
-1. Push this repository to GitHub.
-2. Sign in at render.com and choose **New → Blueprint**, then pick the repository. Render reads `render.yaml` and creates the `postbox` web service.
-3. When asked, paste the Neon connection string as `DATABASE_URL` and your Render URL as `APP_URL`. Render generates `JWT_SECRET` for you.
-4. Wait for the first deploy, then open `https://<your-service>.onrender.com`.
+1. Sign up at https://render.com with your GitHub account.
+2. Choose **New → Web Service**, connect GitHub if asked, and pick the `postbox` repository.
+3. Fill in:
 
-Without the blueprint, create a **Web Service** by hand:
+   | Field | Value |
+   | --- | --- |
+   | Name | `postbox` (your URL becomes `https://postbox.onrender.com`, or with a suffix if taken) |
+   | Region | Singapore (or the one closest to your Neon database) |
+   | Branch | `main` |
+   | Runtime / Language | Node |
+   | Build Command | `npm ci --include=dev && npm run build` |
+   | Start Command | `npm start` |
+   | Instance Type | Free |
 
-| Setting | Value |
-| --- | --- |
-| Runtime | Node |
-| Build command | `npm ci && npm run build` |
-| Start command | `npm start` |
-| Health check path | `/api/health` |
-| Environment | `NODE_ENV=production`, `DATABASE_URL=<Neon connection string>`, `JWT_SECRET=<long random string>`, `APP_URL=https://<your-service>.onrender.com`, `DEMO_OUTBOX=true` (until real email arrives on day 3) |
+4. Under **Environment Variables**, add:
 
-Free services sleep after about 15 minutes idle and take up to a minute to wake, so open the link shortly before a demo.
+   | Key | Value |
+   | --- | --- |
+   | `NODE_ENV` | `production` |
+   | `NODE_VERSION` | `22` |
+   | `DATABASE_URL` | the Neon connection string from step 1 |
+   | `JWT_SECRET` | a long random string (click **Generate** if offered, or run `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"`) |
+   | `DEMO_OUTBOX` | `true` for a demo that shows sign-in codes on screen (see Email below) |
 
-## Railway or Fly.io
+   You don't need `APP_URL` or `PORT`; Render provides them.
 
-Both run the same commands: build `npm ci && npm run build`, start `npm start`, with the same environment variables. Railway can also create the Postgres database for you and fill in `DATABASE_URL`. Set the port from the platform's `PORT` variable (Postbox reads it).
+5. Under **Advanced**, set **Health Check Path** to `/api/health`.
+6. Click **Create Web Service** and wait for the log to say `Your service is live`. The build takes 2 to 4 minutes.
+
+Every push to `main` now redeploys automatically.
+
+## Email on Render
+
+Render's free plan blocks outgoing SMTP, so Gmail SMTP works on your computer but **not** on Render's free plan. Choose one:
+
+- **Demo mode (no setup):** `DEMO_OUTBOX=true` and no `MAILER`. The sign-in page shows the code for whatever email you type. Good for showing the app on a call. Anyone can sign in as any email, so don't use it for real users.
+- **Real email with Brevo (free, 300 emails a day):** follow "Option C" in [EMAIL.md](EMAIL.md), then add `MAILER=brevo`, `BREVO_API_KEY` and `MAIL_FROM` on Render, and remove `DEMO_OUTBOX` (or set it to `false`).
+
+## Free plan behaviour
+
+The free service sleeps after about 15 minutes without visitors and takes up to a minute to wake. Open the link a minute before a demo.
 
 ## Checking a deploy
 
 ```bash
-curl https://<your-service>/api/health   # {"ok":true}
+curl https://<your-service>.onrender.com/api/health   # {"ok":true}
 ```
+
+The small "build" line under your email in the app shows which commit is live.
+
+## Railway or Fly.io
+
+Same build and start commands and the same variables. They also block SMTP on free plans, so use Brevo or Resend there too.

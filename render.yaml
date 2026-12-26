@@ -3,7 +3,8 @@ services:
     name: postbox
     runtime: node
     plan: free
-    buildCommand: npm ci && npm run build
+    # --include=dev: NODE_ENV=production would otherwise skip the build tools.
+    buildCommand: npm ci --include=dev && npm run build
     startCommand: npm start
     healthCheckPath: /api/health
     envVars:
@@ -13,9 +14,16 @@ services:
         value: "22"
       - key: JWT_SECRET
         generateValue: true
-      - key: DEMO_OUTBOX
-        value: "true"
       - key: DATABASE_URL
         sync: false
-      - key: APP_URL
+      # Email: Render's free plan blocks SMTP, so use brevo or resend (see docs/EMAIL.md),
+      # or leave MAILER empty and keep DEMO_OUTBOX=true to show codes on screen.
+      - key: MAILER
         sync: false
+      - key: BREVO_API_KEY
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+      - key: DEMO_OUTBOX
+        value: "true"
+

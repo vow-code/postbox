@@ -173,3 +173,36 @@ describe("invites and failures", () => {
     expect(other.statusCode).toBe(204);
   });
 });
+
+describe("Brevo mailer", () => {
+  it("posts to Brevo with the verified sender and the HTML body", async () => {
+    const { BrevoMailer, parseFrom } = await import("../src/mail/brevo.js");
+    const fetchFn = vi.fn(async () => new Response('{"messageId":"1"}', { status: 201 }));
+    const mailer = new BrevoMailer("xkeysib-test", "Postbox <me@gmail.com>", fetchFn as unknown as typeof fetch);
+    await mailer.send({ to: "a@x.io", subject: "Hi", text: "Hello", html: "<p>Hello</p>" });
+    const [url, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://api.brevo.com/v3/smtp/email");
+    expect((init.headers as Record<string, string>)["api-key"]).toBe("xkeysib-test");
+    expect(JSON.parse(String(init.body))).toEqual({
+      sender: { name: "Postbox", email: "me@gmail.com" },
+      to: [{ email: "a@x.io" }],
+      subject: "Hi",
+      htmlContent: "<p>Hello</p>",
+    });
+    expect(parseFrom("me@gmail.com")).toEqual({ email: "me@gmail.com" });
+    expect(parseFrom('"My App" <x@y.z>')).toEqual({ name: "My App", email: "x@y.z" });
+  });
+
+  it("is chosen by MAILER=brevo and needs a key", () => {
+    expect(() => loadConfig({ ...base, MAILER: "brevo" })).toThrow(/BREVO_API_KEY/);
+  });
+});
+
+describe("hosting-friendly config", () => {
+  it("treats blank settings as unset and uses Render's URL for APP_URL", () => {
+    const config = loadConfig({ ...base, MAILER: "", DATABASE_URL: "", RENDER_EXTERNAL_URL: "https://postbox-x.onrender.com" });
+    expect(config.MAILER).toBe("console");
+    expect(config.DATABASE_URL).toBeUndefined();
+    expect(config.APP_URL).toBe("https://postbox-x.onrender.com");
+  });
+});

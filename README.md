@@ -4,7 +4,7 @@
 
 Phone numbers are personal. Sharing one to join a group chat with a club, a class or people you just met shouldn't be the price of talking. In Postbox you sign in with a code sent to your email, and you start a chat or a group by typing people's email addresses. If someone hasn't joined yet, the chat is waiting for them the first time they sign in.
 
-> Status: **day 4 of a 30 day build**, pushed daily. See [the roadmap](docs/ROADMAP.md).
+> Status: **day 5 of a 30 day build**, pushed daily. See [the roadmap](docs/ROADMAP.md).
 
 ## What works today
 
@@ -13,12 +13,12 @@ Phone numbers are personal. Sharing one to join a group chat with a club, a clas
 - Invite by email: people without an account become "invited" members, get an invite email, and see the chat as soon as they sign in. Invites are rate limited per sender and per recipient so the app can't be used to spam.
 - Sessions in an httpOnly cookie (day 4), so page scripts can never read them. Each device has its own revocable session: see where you're signed in, sign out one device, or sign out everywhere, which also disconnects open sockets at once. Cross-site requests are refused (SameSite cookies plus an Origin check).
 - Editable display names that update live for everyone you chat with.
-- Real email (day 3) through Resend or any SMTP server, with HTML and plain-text versions. Locally it prints emails instead, so you need no account to develop.
+- Real email (day 3) through Resend, Brevo or any SMTP server, with HTML and plain-text versions. Locally it prints emails instead, so you need no account to develop.
 - Real-time delivery over websockets to every open tab or device, with automatic reconnect.
 - Message history with cursor pagination.
 - Postgres storage (day 2) with versioned SQL migrations that run on startup. Locally it uses PGlite, a real Postgres engine built into the app, so there's nothing to install; in production it connects to any Postgres via `DATABASE_URL`.
 - A responsive React web app, and a dev inbox panel that shows "sent" emails so you can demo several users without real inboxes.
-- 57 tests locally and 74 in CI. The server's behaviour tests run against the in-memory store, PGlite, and in CI a real Postgres server, so the stores can't drift apart.
+- 60 tests locally and 77 in CI. The server's behaviour tests run against the in-memory store, PGlite, and in CI a real Postgres server, so the stores can't drift apart.
 
 ## Architecture
 
@@ -32,7 +32,7 @@ Phone numbers are personal. Sharing one to join a group chat with a club, a clas
 │ routes/      auth · chats · realtime        (thin: validate with shared zod schemas)   │
 │ services/    AuthService · ChatService      (business rules, no HTTP in here)          │
 │ realtime/    Hub: userId ─► open sockets, fans events out to chat members              │
-│ mail/        Mailer interface ─► Console (dev) · Resend · SMTP, plus email templates     │
+│ mail/        Mailer interface ─► Console (dev) · Resend · Brevo · SMTP, plus templates   │
 │ store/       Store interface ─► PostgresStore (Drizzle) · MemoryStore (tests)          │
 │ db/          schema + migrations ─► Postgres via DATABASE_URL, else built-in PGlite    │
 └───────────────────────────────────────────────────────────────────────────────────────┘
@@ -126,7 +126,7 @@ All settings come from environment variables, validated at startup. See [.env.ex
 
 ## Deploying
 
-Postbox deploys as a single Node service (the API serves the built web app). Step by step instructions for Render are in [docs/DEPLOY.md](docs/DEPLOY.md), and a `render.yaml` blueprint is included.
+Postbox deploys as a single Node service (the API serves the built web app) with a Postgres database. [docs/DEPLOY.md](docs/DEPLOY.md) walks through a free deploy on Render with a Neon database; a `render.yaml` blueprint is included too.
 
 ## Demo
 

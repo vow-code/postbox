@@ -7,7 +7,14 @@ const config = loadConfig();
 const database = await openDatabase({ databaseUrl: config.DATABASE_URL || undefined, pgliteDir: config.PGLITE_DIR });
 const { app } = await buildApp({ config, store: new PostgresStore(database.db) });
 app.log.info(`database: ${database.kind}`);
-app.log.info(`email: ${config.MAILER}${config.MAILER === "console" ? " (printed here and shown in the dev inbox, not sent)" : ""}`);
+app.log.info(`email: ${config.MAILER}${config.MAILER === "console" ? " (printed here, not sent)" : ""}`);
+if (config.NODE_ENV === "production" && config.MAILER === "console") {
+  app.log.warn(
+    config.DEMO_OUTBOX
+      ? "DEMO MODE: sign-in codes are shown on the sign-in page to anyone. Fine for a demo, not for real users. Set MAILER to send real email."
+      : "No email provider is set (MAILER=console) and DEMO_OUTBOX is off, so nobody can receive a sign-in code. Set MAILER or DEMO_OUTBOX=true.",
+  );
+}
 
 try {
   await app.listen({ port: config.PORT, host: config.HOST });

@@ -29,8 +29,12 @@ export function DevOutbox({ email }: { email?: string }) {
   const shown = (email ? mail.filter((m) => m.to === email) : mail).slice(0, 3);
   return (
     <aside className="outbox">
-      <strong>Dev inbox</strong>
-      <span className="muted"> · emails aren't really sent in development</span>
+      <strong>{import.meta.env.DEV ? "Dev inbox" : "Demo mode"}</strong>
+      <span className="muted">
+        {import.meta.env.DEV
+          ? " · emails aren't really sent in development"
+          : " · this demo shows sign-in codes here instead of emailing them. Use any email address."}
+      </span>
       {shown.length === 0 && <p className="muted">Nothing yet.</p>}
       {shown.map((m) => (
         <div key={m.sentAt + m.to} className="outbox-mail">

@@ -14,7 +14,10 @@ function gitCommit() {
 
 export default defineConfig({
   plugins: [react()],
-  define: { __APP_BUILD__: JSON.stringify(process.env.APP_BUILD ?? gitCommit()) },
+  // Render provides the commit as RENDER_GIT_COMMIT; locally we ask git.
+  define: {
+    __APP_BUILD__: JSON.stringify(process.env.APP_BUILD ?? process.env.RENDER_GIT_COMMIT?.slice(0, 7) ?? gitCommit()),
+  },
   server: {
     port: 5173,
     proxy: {

@@ -19,6 +19,8 @@ export async function setup() {
       HOST: "127.0.0.1",
       JWT_SECRET: "test-secret-at-least-16-chars",
       WEB_DIST: "/nonexistent",
+      PGLITE_DIR: "memory://",
+      DATABASE_URL: "",
     },
     stdio: "ignore",
   });

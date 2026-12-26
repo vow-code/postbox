@@ -5,7 +5,7 @@ One milestone a day, each ending in a commit that builds and passes tests.
 ## Phase 1: Foundation (days 1 to 6)
 
 - [x] **Day 1** Monorepo (server, web, shared). Email code sign-in, chats by email with invites, live messages over websocket, React UI, 16 tests.
-- [ ] **Day 2** Postgres with Drizzle: schema, migrations, `PostgresStore` behind the `Store` interface, Docker Compose for local dev. The same test suite runs against both stores.
+- [x] **Day 2** Postgres with Drizzle: schema, migrations, `PostgresStore` behind the `Store` interface, built-in PGlite for zero-setup local dev, Docker Compose for a local Postgres. The same tests run against every store, and CI runs them against real Postgres.
 - [ ] **Day 3** Real email through Resend (SMTP as a fallback). Invite email when you add someone who hasn't joined. Per IP rate limits.
 - [ ] **Day 4** Sessions in httpOnly cookies, sign out everywhere, websocket auth by cookie, edit your display name.
 - [ ] **Day 5** GitHub Actions CI (typecheck, test, build) and the first public deploy on Render with a Neon Postgres database.

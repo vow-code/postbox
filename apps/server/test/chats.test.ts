@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { bearer, makeApp, signIn } from "./helpers.js";
+import { bearer, makeApp, signIn, storeKinds } from "./helpers.js";
 
 let t: Awaited<ReturnType<typeof makeApp>>;
 afterEach(async () => t?.app.close());
 
-describe("chats by email", () => {
+describe.each(storeKinds)("chats by email (%s store)", (kind) => {
   it("starts a direct chat by email and reuses it the second time", async () => {
-    t = await makeApp();
+    t = await makeApp(kind);
     const asha = await signIn(t, "asha@x.io");
     await signIn(t, "ravi@x.io");
 
@@ -30,7 +30,7 @@ describe("chats by email", () => {
   });
 
   it("lets you add someone who has never signed in; the chat waits for them", async () => {
-    t = await makeApp();
+    t = await makeApp(kind);
     const asha = await signIn(t, "asha@x.io");
     const created = await t.app.inject({
       method: "POST",
@@ -57,7 +57,7 @@ describe("chats by email", () => {
   });
 
   it("requires a name for groups and someone other than yourself", async () => {
-    t = await makeApp();
+    t = await makeApp(kind);
     const asha = await signIn(t, "asha@x.io");
     const noName = await t.app.inject({
       method: "POST",
@@ -76,7 +76,7 @@ describe("chats by email", () => {
   });
 
   it("sends and pages through messages, and hides chats from non-members", async () => {
-    t = await makeApp();
+    t = await makeApp(kind);
     const asha = await signIn(t, "asha@x.io");
     const ravi = await signIn(t, "ravi@x.io");
     const outsider = await signIn(t, "eve@x.io");

@@ -1,12 +1,38 @@
 import type { AuthResponse } from "@postbox/shared";
+import { sql } from "drizzle-orm";
 import { buildApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
+import { openDatabase } from "../src/db/index.js";
 import { ConsoleMailer } from "../src/mail/mailer.js";
+import { MemoryStore } from "../src/store/memory.js";
+import { PostgresStore } from "../src/store/postgres.js";
+import type { Store } from "../src/store/types.js";
 
-export async function makeApp() {
+/**
+ * Every behaviour test runs once per store, so the in-memory store and the
+ * Postgres store can't drift apart. Set TEST_DATABASE_URL to also run them
+ * against a real Postgres server (CI does).
+ */
+export type StoreKind = "memory" | "pglite" | "postgres";
+export const storeKinds: StoreKind[] = ["memory", "pglite", ...(process.env.TEST_DATABASE_URL ? ["postgres" as const] : [])];
+
+async function makeStore(kind: StoreKind): Promise<{ store: Store; close: () => Promise<void> }> {
+  if (kind === "memory") return { store: new MemoryStore(), close: async () => {} };
+  const handle = await openDatabase(
+    kind === "pglite" ? { pgliteDir: "memory://" } : { databaseUrl: process.env.TEST_DATABASE_URL, pgliteDir: "" },
+  );
+  if (kind === "postgres") {
+    await handle.db.execute(sql`truncate messages, chat_members, chats, login_codes, users cascade`);
+  }
+  return { store: new PostgresStore(handle.db), close: handle.close };
+}
+
+export async function makeApp(kind: StoreKind = "memory") {
   const mailer = new ConsoleMailer(() => {});
   const config = loadConfig({ NODE_ENV: "test", JWT_SECRET: "test-secret-at-least-16-chars" });
-  const { app, ctx } = await buildApp({ config, mailer, logger: false });
+  const { store, close } = await makeStore(kind);
+  const { app, ctx } = await buildApp({ config, mailer, store, logger: false });
+  app.addHook("onClose", close);
   return { app, ctx, mailer };
 }
 

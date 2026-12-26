@@ -2,7 +2,7 @@ import type { AddressInfo } from "node:net";
 import type { ServerEvent } from "@postbox/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
-import { bearer, makeApp, signIn } from "./helpers.js";
+import { bearer, makeApp, signIn, storeKinds } from "./helpers.js";
 
 let t: Awaited<ReturnType<typeof makeApp>>;
 const sockets: WebSocket[] = [];
@@ -37,9 +37,9 @@ function connect(port: number, token: string) {
   return { ws, next };
 }
 
-describe("realtime delivery", () => {
+describe.each(storeKinds)("realtime delivery (%s store)", (kind) => {
   it("pushes new chats and messages to every member's open sockets", async () => {
-    t = await makeApp();
+    t = await makeApp(kind);
     await t.app.listen({ port: 0, host: "127.0.0.1" });
     const port = (t.app.server.address() as AddressInfo).port;
 
@@ -67,7 +67,7 @@ describe("realtime delivery", () => {
   });
 
   it("closes sockets that don't carry a valid token", async () => {
-    t = await makeApp();
+    t = await makeApp(kind);
     await t.app.listen({ port: 0, host: "127.0.0.1" });
     const port = (t.app.server.address() as AddressInfo).port;
     const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?token=forged`);

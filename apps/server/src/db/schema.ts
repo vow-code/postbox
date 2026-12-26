@@ -1,0 +1,70 @@
+import { index, integer, pgTable, primaryKey, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+
+/**
+ * Postgres schema. Ids are the app's own time-sortable strings (see ids.ts),
+ * so ordering by id is ordering by creation time.
+ */
+
+export const users = pgTable("users", {
+  id: text("id").primaryKey(),
+  /** Always stored lower-cased and trimmed; it's the person's identity. */
+  email: text("email").notNull().unique(),
+  displayName: text("display_name").notNull(),
+  joinedAt: timestamp("joined_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** One live sign-in code per email; the code itself is only stored hashed. */
+export const loginCodes = pgTable("login_codes", {
+  email: text("email").primaryKey(),
+  codeHash: text("code_hash").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  attempts: integer("attempts").notNull().default(0),
+});
+
+export const chats = pgTable(
+  "chats",
+  {
+    id: text("id").primaryKey(),
+    kind: text("kind", { enum: ["direct", "group"] }).notNull(),
+    name: text("name"),
+    createdBy: text("created_by")
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Sorted member ids for direct chats, so each pair has exactly one chat. */
+    directKey: text("direct_key"),
+  },
+  (t) => [uniqueIndex("chats_direct_key_unique").on(t.directKey)],
+);
+
+export const chatMembers = pgTable(
+  "chat_members",
+  {
+    chatId: text("chat_id")
+      .notNull()
+      .references(() => chats.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.chatId, t.userId] }), index("chat_members_user_idx").on(t.userId)],
+);
+
+export const messages = pgTable(
+  "messages",
+  {
+    id: text("id").primaryKey(),
+    chatId: text("chat_id")
+      .notNull()
+      .references(() => chats.id, { onDelete: "cascade" }),
+    senderId: text("sender_id")
+      .notNull()
+      .references(() => users.id),
+    body: text("body").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  // Serves "latest messages in a chat" and "messages before X" without a sort.
+  (t) => [index("messages_chat_id_id_idx").on(t.chatId, t.id)],
+);

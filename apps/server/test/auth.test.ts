@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { bearer, lastCode, makeApp, signIn } from "./helpers.js";
+import { bearer, lastCode, makeApp, signIn, storeKinds } from "./helpers.js";
 
 let t: Awaited<ReturnType<typeof makeApp>>;
 afterEach(async () => t?.app.close());
 
-describe("sign in by email code", () => {
+describe.each(storeKinds)("sign in by email code (%s store)", (kind) => {
   it("emails a 6 digit code and exchanges it for a session", async () => {
-    t = await makeApp();
+    t = await makeApp(kind);
     const res = await t.app.inject({
       method: "POST",
       url: "/api/auth/request-code",
@@ -31,7 +31,7 @@ describe("sign in by email code", () => {
   });
 
   it("rejects a wrong code, and a code can only be used once", async () => {
-    t = await makeApp();
+    t = await makeApp(kind);
     await t.app.inject({ method: "POST", url: "/api/auth/request-code", payload: { email: "a@x.io" } });
     const code = lastCode(t.mailer, "a@x.io");
     const wrong = code === "000000" ? "111111" : "000000";
@@ -47,7 +47,7 @@ describe("sign in by email code", () => {
   });
 
   it("locks the code after 5 wrong guesses", async () => {
-    t = await makeApp();
+    t = await makeApp(kind);
     await t.app.inject({ method: "POST", url: "/api/auth/request-code", payload: { email: "b@x.io" } });
     const code = lastCode(t.mailer, "b@x.io");
     const wrong = code === "000000" ? "111111" : "000000";
@@ -59,14 +59,14 @@ describe("sign in by email code", () => {
   });
 
   it("rate limits code requests per email", async () => {
-    t = await makeApp();
+    t = await makeApp(kind);
     const ask = () => t.app.inject({ method: "POST", url: "/api/auth/request-code", payload: { email: "c@x.io" } });
     for (let i = 0; i < 5; i++) expect((await ask()).statusCode).toBe(204);
     expect((await ask()).statusCode).toBe(429);
   });
 
   it("validates input and protects routes", async () => {
-    t = await makeApp();
+    t = await makeApp(kind);
     const bad = await t.app.inject({ method: "POST", url: "/api/auth/request-code", payload: { email: "nope" } });
     expect(bad.statusCode).toBe(400);
     expect(bad.json().error).toMatch(/valid email/i);
@@ -76,7 +76,7 @@ describe("sign in by email code", () => {
   });
 
   it("issues tokens that identify the user", async () => {
-    t = await makeApp();
+    t = await makeApp(kind);
     const { token, user } = await signIn(t, "d@x.io");
     expect(await t.ctx.tokens.verify(token)).toBe(user.id);
   });

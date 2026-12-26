@@ -9,6 +9,10 @@ const EnvSchema = z.object({
   MAILER: z.enum(["console"]).default("console"),
   MAIL_FROM: z.string().default("Postbox <no-reply@example.com>"),
   APP_URL: z.url().default("http://localhost:5173"),
+  /** A Postgres connection string. When unset, data lives in PGLITE_DIR instead. */
+  DATABASE_URL: z.string().optional(),
+  /** Folder for the built-in PGlite database used when DATABASE_URL is unset. */
+  PGLITE_DIR: z.string().default("./data/pglite"),
   /** Folder with the built web app; served by the API when it exists. */
   WEB_DIST: z.string().optional(),
   /**

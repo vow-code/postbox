@@ -1,0 +1,36 @@
+import type { OutboxEntry } from "@postbox/shared";
+
+export interface MailMessage {
+  to: string;
+  subject: string;
+  text: string;
+}
+
+/** Anything that can deliver an email. Real providers plug in here (day 3). */
+export interface Mailer {
+  send(message: MailMessage): Promise<void>;
+}
+
+/**
+ * Development mailer: logs the email and keeps the latest ones in memory,
+ * so the web app's dev outbox can show sign-in codes without a real inbox.
+ */
+export class ConsoleMailer implements Mailer {
+  private outbox: OutboxEntry[] = [];
+
+  constructor(
+    private log: (line: string) => void = console.log,
+    private keep = 50,
+  ) {}
+
+  async send(message: MailMessage) {
+    const entry: OutboxEntry = { ...message, sentAt: new Date().toISOString() };
+    this.outbox.unshift(entry);
+    this.outbox.length = Math.min(this.outbox.length, this.keep);
+    this.log(`[mail] to=${message.to} subject="${message.subject}"\n${message.text}`);
+  }
+
+  list(): OutboxEntry[] {
+    return [...this.outbox];
+  }
+}

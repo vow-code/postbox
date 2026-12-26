@@ -1,0 +1,26 @@
+import { CreateChatBody, ListMessagesQuery, SendMessageBody } from "@postbox/shared";
+import type { FastifyInstance } from "fastify";
+import type { AppContext } from "../context.js";
+import { parse } from "../validate.js";
+
+export async function chatRoutes(app: FastifyInstance, ctx: AppContext) {
+  const auth = { preHandler: ctx.requireUser };
+
+  app.get("/api/chats", auth, async (req) => ctx.chats.listChats(req.user!));
+
+  app.post("/api/chats", auth, async (req, reply) => {
+    const { emails, name } = parse(CreateChatBody, req.body);
+    const { chat, created } = await ctx.chats.createChat(req.user!, emails, name);
+    return reply.code(created ? 201 : 200).send(chat);
+  });
+
+  app.get<{ Params: { id: string } }>("/api/chats/:id/messages", auth, async (req) => {
+    const query = parse(ListMessagesQuery, req.query);
+    return ctx.chats.listMessages(req.user!, req.params.id, query);
+  });
+
+  app.post<{ Params: { id: string } }>("/api/chats/:id/messages", auth, async (req, reply) => {
+    const { body } = parse(SendMessageBody, req.body);
+    return reply.code(201).send(await ctx.chats.sendMessage(req.user!, req.params.id, body));
+  });
+}

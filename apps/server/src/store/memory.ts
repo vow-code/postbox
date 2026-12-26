@@ -1,0 +1,116 @@
+import { newId } from "../ids.js";
+import type { Chat, LoginCode, Message, Store, User } from "./types.js";
+
+/** In-memory store for development and tests. Data is lost on restart. */
+export class MemoryStore implements Store {
+  private users = new Map<string, User>();
+  private usersByEmail = new Map<string, string>();
+  private codes = new Map<string, LoginCode>();
+  private chats = new Map<string, Chat>();
+  private members = new Map<string, Set<string>>(); // chatId -> userIds
+  private chatsByUser = new Map<string, Set<string>>(); // userId -> chatIds
+  private messages = new Map<string, Message[]>(); // chatId -> messages, oldest first
+
+  async findUserByEmail(email: string) {
+    const id = this.usersByEmail.get(email);
+    return id ? (this.users.get(id) ?? null) : null;
+  }
+
+  async findUserById(id: string) {
+    return this.users.get(id) ?? null;
+  }
+
+  async upsertUserByEmail(email: string) {
+    const existing = await this.findUserByEmail(email);
+    if (existing) return existing;
+    const user: User = {
+      id: newId("usr"),
+      email,
+      displayName: email.split("@")[0] ?? email,
+      joinedAt: null,
+      createdAt: new Date(),
+    };
+    this.users.set(user.id, user);
+    this.usersByEmail.set(email, user.id);
+    return user;
+  }
+
+  async markJoined(userId: string, at: Date) {
+    const user = this.users.get(userId);
+    if (!user) throw new Error(`No user ${userId}`);
+    if (!user.joinedAt) user.joinedAt = at;
+    return user;
+  }
+
+  async saveLoginCode(code: LoginCode) {
+    this.codes.set(code.email, { ...code });
+  }
+
+  async getLoginCode(email: string) {
+    const code = this.codes.get(email);
+    return code ? { ...code } : null;
+  }
+
+  async bumpLoginCodeAttempts(email: string) {
+    const code = this.codes.get(email);
+    if (code) code.attempts += 1;
+  }
+
+  async deleteLoginCode(email: string) {
+    this.codes.delete(email);
+  }
+
+  async createChat(chat: Chat, memberIds: string[]) {
+    this.chats.set(chat.id, chat);
+    this.members.set(chat.id, new Set(memberIds));
+    this.messages.set(chat.id, []);
+    for (const userId of memberIds) {
+      let set = this.chatsByUser.get(userId);
+      if (!set) this.chatsByUser.set(userId, (set = new Set()));
+      set.add(chat.id);
+    }
+    return chat;
+  }
+
+  async findDirectChat(directKey: string) {
+    for (const chat of this.chats.values()) {
+      if (chat.directKey === directKey) return chat;
+    }
+    return null;
+  }
+
+  async findChatById(id: string) {
+    return this.chats.get(id) ?? null;
+  }
+
+  async listChatsForUser(userId: string) {
+    const ids = this.chatsByUser.get(userId) ?? new Set<string>();
+    return [...ids].map((id) => this.chats.get(id)).filter((c): c is Chat => Boolean(c));
+  }
+
+  async listMemberIds(chatId: string) {
+    return [...(this.members.get(chatId) ?? [])];
+  }
+
+  async isMember(chatId: string, userId: string) {
+    return this.members.get(chatId)?.has(userId) ?? false;
+  }
+
+  async addMessage(message: Message) {
+    const list = this.messages.get(message.chatId);
+    if (!list) throw new Error(`No chat ${message.chatId}`);
+    list.push(message);
+    return message;
+  }
+
+  async listMessages(chatId: string, opts: { before?: string; limit: number }) {
+    const list = this.messages.get(chatId) ?? [];
+    const older = opts.before ? list.filter((m) => m.id < opts.before!) : list;
+    return older.slice(-opts.limit);
+  }
+
+  async lastMessage(chatId: string) {
+    const list = this.messages.get(chatId) ?? [];
+    return list.at(-1) ?? null;
+  }
+}

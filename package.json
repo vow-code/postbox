@@ -1,0 +1,26 @@
+{
+  "name": "postbox",
+  "private": true,
+  "version": "0.1.0",
+  "description": "A WhatsApp-style messenger where your email address is your identity. No phone number needed.",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "concurrently -n server,web -c cyan,magenta \"npm:dev:server\" \"npm:dev:web\"",
+    "dev:server": "npm run dev --workspace @postbox/server",
+    "dev:web": "npm run dev --workspace @postbox/web",
+    "build": "npm run build --workspace @postbox/web && npm run build --workspace @postbox/server",
+    "start": "npm run start --workspace @postbox/server",
+    "test": "npm run test --workspace @postbox/server",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0"
+  }
+}

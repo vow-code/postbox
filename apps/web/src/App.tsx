@@ -1,0 +1,145 @@
+import type { AuthResponse, ChatDto, MessageDto, ServerEvent, UserDto } from "@postbox/shared";
+import { useCallback, useEffect, useState } from "react";
+import { ApiError, api, connectRealtime, session } from "./api";
+import { ChatView } from "./components/ChatView";
+import { NewChat } from "./components/NewChat";
+import { SignIn } from "./components/SignIn";
+
+export function App() {
+  const [me, setMe] = useState<UserDto | null>(null);
+  const [checking, setChecking] = useState(Boolean(session.get()));
+
+  useEffect(() => {
+    if (!session.get()) return;
+    api
+      .me()
+      .then(setMe)
+      .catch(() => session.clear())
+      .finally(() => setChecking(false));
+  }, []);
+
+  if (checking) return <div className="center muted">Loading…</div>;
+  if (!me)
+    return (
+      <SignIn
+        onSignedIn={(auth: AuthResponse) => {
+          session.set(auth.token);
+          setMe(auth.user);
+        }}
+      />
+    );
+  return (
+    <Messenger
+      me={me}
+      onSignOut={() => {
+        session.clear();
+        setMe(null);
+      }}
+    />
+  );
+}
+
+function Messenger({ me, onSignOut }: { me: UserDto; onSignOut: () => void }) {
+  const [chats, setChats] = useState<ChatDto[]>([]);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<Record<string, MessageDto[]>>({});
+  const [composing, setComposing] = useState(false);
+  const [online, setOnline] = useState(false);
+
+  const upsertChat = useCallback((chat: ChatDto) => {
+    setChats((list) => [chat, ...list.filter((c) => c.id !== chat.id)]);
+  }, []);
+
+  // Initial load + realtime updates.
+  useEffect(() => {
+    api
+      .chats()
+      .then(setChats)
+      .catch((e) => e instanceof ApiError && e.status === 401 && onSignOut());
+
+    const onEvent = (e: ServerEvent) => {
+      if (e.type === "chat.created") upsertChat(e.chat);
+      if (e.type === "message.created") {
+        const m = e.message;
+        setMessages((all) => {
+          const list = all[m.chatId];
+          if (!list || list.some((x) => x.id === m.id)) return all;
+          return { ...all, [m.chatId]: [...list, m] };
+        });
+        setChats((list) => {
+          const chat = list.find((c) => c.id === m.chatId);
+          if (!chat) {
+            void api.chats().then(setChats); // a chat we haven't seen yet
+            return list;
+          }
+          return [{ ...chat, lastMessage: m }, ...list.filter((c) => c.id !== m.chatId)];
+        });
+      }
+    };
+    return connectRealtime(onEvent, setOnline);
+  }, [onSignOut, upsertChat]);
+
+  // Load history when a chat is opened for the first time.
+  useEffect(() => {
+    if (!activeId || messages[activeId]) return;
+    void api.messages(activeId).then((list) => setMessages((all) => ({ ...all, [activeId]: list })));
+  }, [activeId, messages]);
+
+  const active = chats.find((c) => c.id === activeId) ?? null;
+
+  return (
+    <div className={`app ${active || composing ? "has-main" : ""}`}>
+      <aside className="sidebar">
+        <header>
+          <div>
+            <strong>{me.displayName}</strong>
+            <div className="muted small">
+              <span className={`dot ${online ? "on" : ""}`} /> {me.email}
+            </div>
+          </div>
+          <button className="link" onClick={onSignOut}>
+            Sign out
+          </button>
+        </header>
+        <button className="new" onClick={() => (setComposing(true), setActiveId(null))}>
+          + New chat
+        </button>
+        <ul className="chat-list">
+          {chats.length === 0 && <li className="muted small">No chats yet. Start one with someone's email.</li>}
+          {chats.map((c) => (
+            <li key={c.id}>
+              <button
+                className={c.id === activeId ? "active" : ""}
+                onClick={() => (setActiveId(c.id), setComposing(false))}
+              >
+                <strong>{c.title}</strong>
+                <span className="muted small">{c.lastMessage?.body ?? (c.kind === "group" ? "Group created" : "New chat")}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </aside>
+      <main>
+        {composing ? (
+          <NewChat
+            onCancel={() => setComposing(false)}
+            onCreated={(chat) => {
+              upsertChat(chat);
+              setComposing(false);
+              setActiveId(chat.id);
+            }}
+          />
+        ) : active ? (
+          <ChatView chat={active} me={me} messages={messages[active.id] ?? []} />
+        ) : (
+          <div className="center muted">Pick a chat or start a new one.</div>
+        )}
+        {(active || composing) && (
+          <button className="back link" onClick={() => (setActiveId(null), setComposing(false))}>
+            ← Chats
+          </button>
+        )}
+      </main>
+    </div>
+  );
+}

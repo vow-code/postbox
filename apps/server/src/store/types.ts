@@ -1,0 +1,67 @@
+/**
+ * The persistence boundary. Day 1 ships an in-memory implementation;
+ * day 2 adds Postgres behind the same interface, so routes never change.
+ */
+
+export interface User {
+  id: string;
+  email: string;
+  displayName: string;
+  /** Set the first time the person verifies a sign-in code. */
+  joinedAt: Date | null;
+  createdAt: Date;
+}
+
+export interface Chat {
+  id: string;
+  kind: "direct" | "group";
+  name: string | null;
+  createdBy: string;
+  createdAt: Date;
+  /** For direct chats: the two user ids sorted, so a pair has one chat. */
+  directKey: string | null;
+}
+
+export interface Message {
+  id: string;
+  chatId: string;
+  senderId: string;
+  body: string;
+  createdAt: Date;
+}
+
+export interface LoginCode {
+  email: string;
+  codeHash: string;
+  expiresAt: Date;
+  attempts: number;
+}
+
+export interface Store {
+  // users
+  findUserByEmail(email: string): Promise<User | null>;
+  findUserById(id: string): Promise<User | null>;
+  /** Returns the existing user for this email, or creates an invited (not yet joined) one. */
+  upsertUserByEmail(email: string): Promise<User>;
+  markJoined(userId: string, at: Date): Promise<User>;
+
+  // sign-in codes (one active code per email)
+  saveLoginCode(code: LoginCode): Promise<void>;
+  getLoginCode(email: string): Promise<LoginCode | null>;
+  bumpLoginCodeAttempts(email: string): Promise<void>;
+  deleteLoginCode(email: string): Promise<void>;
+
+  // chats
+  createChat(chat: Chat, memberIds: string[]): Promise<Chat>;
+  findDirectChat(directKey: string): Promise<Chat | null>;
+  findChatById(id: string): Promise<Chat | null>;
+  listChatsForUser(userId: string): Promise<Chat[]>;
+  listMemberIds(chatId: string): Promise<string[]>;
+  isMember(chatId: string, userId: string): Promise<boolean>;
+
+  // messages
+  addMessage(message: Message): Promise<Message>;
+  /** Newest first is NOT returned: result is oldest to newest, at most `limit`. */
+  listMessages(chatId: string, opts: { before?: string; limit: number }): Promise<Message[]>;
+  lastMessage(chatId: string): Promise<Message | null>;
+}

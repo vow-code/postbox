@@ -1,0 +1,89 @@
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import fastifyStatic from "@fastify/static";
+import fastifyWebsocket from "@fastify/websocket";
+import Fastify, { type FastifyServerOptions } from "fastify";
+import { createTokenService } from "./auth/tokens.js";
+import type { Config } from "./config.js";
+import type { AppContext } from "./context.js";
+import { HttpError } from "./errors.js";
+import { ConsoleMailer, type Mailer } from "./mail/mailer.js";
+import { Hub } from "./realtime/hub.js";
+import { authRoutes } from "./routes/auth.js";
+import { chatRoutes } from "./routes/chats.js";
+import { realtimeRoutes } from "./routes/realtime.js";
+import { AuthService } from "./services/auth.js";
+import { ChatService } from "./services/chats.js";
+import { MemoryStore } from "./store/memory.js";
+import type { Store } from "./store/types.js";
+
+export interface BuildOptions {
+  config: Config;
+  store?: Store;
+  mailer?: Mailer;
+  logger?: FastifyServerOptions["logger"];
+}
+
+export async function buildApp({ config, store = new MemoryStore(), mailer, logger = true }: BuildOptions) {
+  const app = Fastify({ logger });
+  const outbox = mailer ?? new ConsoleMailer((line) => app.log.info(line));
+  const tokens = createTokenService(config.JWT_SECRET, config.SESSION_TTL);
+  const hub = new Hub();
+
+  const ctx: AppContext = {
+    store,
+    mailer: outbox,
+    tokens,
+    hub,
+    auth: new AuthService(store, outbox, tokens, config.APP_URL),
+    chats: new ChatService(store, hub),
+    async requireUser(req) {
+      const header = req.headers.authorization;
+      const token = header?.startsWith("Bearer ") ? header.slice(7) : undefined;
+      const userId = await tokens.verify(token);
+      const user = userId ? await store.findUserById(userId) : null;
+      if (!user) throw new HttpError(401, "Sign in to continue.");
+      req.user = user;
+    },
+  };
+
+  app.setErrorHandler((err, req, reply) => {
+    if (err instanceof HttpError) {
+      return reply.code(err.status).send({ error: err.message, details: err.details });
+    }
+    // Fastify's own errors (bad JSON, body too large) carry a 4xx statusCode.
+    const status = (err as { statusCode?: number }).statusCode;
+    if (status && status >= 400 && status < 500) {
+      return reply.code(status).send({ error: (err as Error).message });
+    }
+    req.log.error(err);
+    return reply.code(500).send({ error: "Something went wrong on our side." });
+  });
+
+  await app.register(fastifyWebsocket);
+  app.get("/api/health", async () => ({ ok: true }));
+  await app.register(async (scope) => authRoutes(scope, ctx));
+  await app.register(async (scope) => chatRoutes(scope, ctx));
+  await app.register(async (scope) => realtimeRoutes(scope, ctx));
+
+  // Dev/demo only: show "sent" emails in the app so a demo needs no real inbox.
+  const showOutbox = config.DEMO_OUTBOX ?? config.NODE_ENV !== "production";
+  if (showOutbox && outbox instanceof ConsoleMailer) {
+    app.get("/api/dev/outbox", async () => outbox.list());
+  }
+
+  // In production the API also serves the built web app (one service to deploy).
+  // Default: apps/web/dist next to this server's dist folder.
+  const webDist = resolve(config.WEB_DIST ?? resolve(import.meta.dirname, "../../web/dist"));
+  if (existsSync(webDist)) {
+    await app.register(fastifyStatic, { root: webDist, wildcard: false });
+    app.setNotFoundHandler((req, reply) => {
+      if (req.url.startsWith("/api") || req.url.startsWith("/ws")) {
+        return reply.code(404).send({ error: "Not found" });
+      }
+      return reply.sendFile("index.html"); // client-side routing
+    });
+  }
+
+  return { app, ctx };
+}

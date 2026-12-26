@@ -4,19 +4,21 @@
 
 Phone numbers are personal. Sharing one to join a group chat with a club, a class or people you just met shouldn't be the price of talking. In Postbox you sign in with a code sent to your email, and you start a chat or a group by typing people's email addresses. If someone hasn't joined yet, the chat is waiting for them the first time they sign in.
 
-> Status: **day 3 of a 30 day build**, pushed daily. See [the roadmap](docs/ROADMAP.md).
+> Status: **day 4 of a 30 day build**, pushed daily. See [the roadmap](docs/ROADMAP.md).
 
 ## What works today
 
 - Passwordless sign-in: enter your email, get a 6 digit code, you're in. Codes are hashed at rest, single use, expire in 10 minutes, lock after 5 wrong guesses, and requests are rate limited per email and per client IP.
 - Start a direct chat or a named group by email. Direct chats are de-duplicated, so asking twice opens the same chat.
 - Invite by email: people without an account become "invited" members, get an invite email, and see the chat as soon as they sign in. Invites are rate limited per sender and per recipient so the app can't be used to spam.
+- Sessions in an httpOnly cookie (day 4), so page scripts can never read them. Each device has its own revocable session: see where you're signed in, sign out one device, or sign out everywhere, which also disconnects open sockets at once. Cross-site requests are refused (SameSite cookies plus an Origin check).
+- Editable display names that update live for everyone you chat with.
 - Real email (day 3) through Resend or any SMTP server, with HTML and plain-text versions. Locally it prints emails instead, so you need no account to develop.
 - Real-time delivery over websockets to every open tab or device, with automatic reconnect.
 - Message history with cursor pagination.
 - Postgres storage (day 2) with versioned SQL migrations that run on startup. Locally it uses PGlite, a real Postgres engine built into the app, so there's nothing to install; in production it connects to any Postgres via `DATABASE_URL`.
 - A responsive React web app, and a dev inbox panel that shows "sent" emails so you can demo several users without real inboxes.
-- 43 tests locally and 55 in CI. The server's behaviour tests run against the in-memory store, PGlite, and in CI a real Postgres server, so the stores can't drift apart.
+- 57 tests locally and 74 in CI. The server's behaviour tests run against the in-memory store, PGlite, and in CI a real Postgres server, so the stores can't drift apart.
 
 ## Architecture
 
@@ -44,6 +46,7 @@ Design choices worth knowing:
 - **Race-safe writes.** Inviting the same email twice at once creates one user, and two people opening the same direct chat at once get one chat, enforced by unique constraints rather than application checks.
 - **One contract.** Request bodies and websocket events are defined once in `packages/shared` and checked by the TypeScript compiler on both sides.
 - **Time-sortable ids** (`msg_<time><counter><random>`) make "messages before X" pagination a string comparison in any store.
+- **Revocable sessions, not JWTs.** A random token lives in the cookie and only its HMAC is stored, so signing out takes effect immediately and a database leak can't be replayed.
 - **No account enumeration.** Requesting a code always answers 204; a chat you're not in answers 404, the same as one that doesn't exist.
 
 ## Quick start
@@ -102,16 +105,20 @@ npm start           # runs the production build; the API also serves the web app
 | Method | Path | What it does |
 | --- | --- | --- |
 | POST | `/api/auth/request-code` | `{ email }` emails a 6 digit code. Always 204 (429 if rate limited). |
-| POST | `/api/auth/verify` | `{ email, code }` returns `{ token, user }`. |
+| POST | `/api/auth/verify` | `{ email, code }` sets the session cookie and returns `{ user }`. |
+| POST | `/api/auth/sign-out` | Signs out this device. |
+| POST | `/api/auth/sign-out-everywhere` | Signs out every device and closes their sockets. |
 | GET | `/api/me` | The signed-in user. |
+| PATCH | `/api/me` | `{ displayName }` renames you; your contacts get a `user.updated` event. |
+| GET | `/api/me/sessions` | Devices you're signed in on. |
 | GET | `/api/chats` | Your chats, most recent activity first. |
 | POST | `/api/chats` | `{ emails, name? }` One email makes a direct chat, more makes a group (needs a name). |
 | GET | `/api/chats/:id/messages` | `?limit=50&before=<messageId>` oldest to newest. |
 | POST | `/api/chats/:id/messages` | `{ body }` sends a message and pushes it to members. |
-| GET | `/ws?token=…` | Websocket. Events: `hello`, `chat.created`, `message.created`. |
+| GET | `/ws` | Websocket, authenticated by the session cookie. Events: `hello`, `chat.created`, `message.created`, `user.updated`. |
 | GET | `/api/health` | Liveness check. |
 
-Authenticated routes take `Authorization: Bearer <token>`.
+Browsers authenticate with the `postbox_session` cookie. Other clients can send the same token as `Authorization: Bearer <token>`.
 
 ## Configuration
 

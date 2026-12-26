@@ -46,16 +46,31 @@ export function lastCode(mailer: ConsoleMailer, email: string): string {
   return code;
 }
 
-export async function signIn({ app, mailer }: TestApp, email: string): Promise<AuthResponse> {
+/** The session token from a sign-in response's Set-Cookie header. */
+export function sessionToken(res: { headers: Record<string, unknown> }): string {
+  const raw = res.headers["set-cookie"];
+  const cookies = Array.isArray(raw) ? raw : [String(raw)];
+  const match = cookies.map((c) => /postbox_session=([^;]+)/.exec(String(c))).find(Boolean);
+  if (!match) throw new Error("No session cookie in response");
+  return match[1]!;
+}
+
+export async function signIn(
+  { app, mailer }: TestApp,
+  email: string,
+  headers: Record<string, string> = {},
+): Promise<AuthResponse & { token: string }> {
   const req = await app.inject({ method: "POST", url: "/api/auth/request-code", payload: { email } });
   if (req.statusCode !== 204) throw new Error(`request-code failed: ${req.body}`);
   const res = await app.inject({
     method: "POST",
     url: "/api/auth/verify",
     payload: { email, code: lastCode(mailer, email) },
+    headers,
   });
   if (res.statusCode !== 200) throw new Error(`verify failed: ${res.body}`);
-  return res.json();
+  return { ...res.json(), token: sessionToken(res) };
 }
 
 export const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
+export const cookie = (token: string) => ({ cookie: `postbox_session=${token}` });

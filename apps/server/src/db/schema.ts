@@ -68,3 +68,24 @@ export const messages = pgTable(
   // Serves "latest messages in a chat" and "messages before X" without a sort.
   (t) => [index("messages_chat_id_id_idx").on(t.chatId, t.id)],
 );
+
+/**
+ * Sign-in sessions, one per device. The browser holds a random token in an
+ * httpOnly cookie; only an HMAC of it is stored, so a database leak can't be
+ * turned into working cookies. Deleting rows signs devices out.
+ */
+export const sessions = pgTable(
+  "sessions",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull().unique(),
+    userAgent: text("user_agent"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [index("sessions_user_idx").on(t.userId)],
+);

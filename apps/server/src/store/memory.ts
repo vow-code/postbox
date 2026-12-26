@@ -1,5 +1,5 @@
 import { newId } from "../ids.js";
-import type { Chat, LoginCode, Message, Store, User } from "./types.js";
+import type { Chat, LoginCode, Message, Session, Store, User } from "./types.js";
 
 /** In-memory store for development and tests. Data is lost on restart. */
 export class MemoryStore implements Store {
@@ -10,6 +10,7 @@ export class MemoryStore implements Store {
   private members = new Map<string, Set<string>>(); // chatId -> userIds
   private chatsByUser = new Map<string, Set<string>>(); // userId -> chatIds
   private messages = new Map<string, Message[]>(); // chatId -> messages, oldest first
+  private sessions = new Map<string, Session>();
 
   async findUserByEmail(email: string) {
     const id = this.usersByEmail.get(email);
@@ -40,6 +41,50 @@ export class MemoryStore implements Store {
     if (!user) throw new Error(`No user ${userId}`);
     if (!user.joinedAt) user.joinedAt = at;
     return user;
+  }
+
+  async updateDisplayName(userId: string, displayName: string) {
+    const user = this.users.get(userId);
+    if (!user) throw new Error(`No user ${userId}`);
+    user.displayName = displayName;
+    return user;
+  }
+
+  async createSession(session: Session) {
+    this.sessions.set(session.id, { ...session });
+    return session;
+  }
+
+  async findSessionByTokenHash(tokenHash: string) {
+    for (const s of this.sessions.values()) if (s.tokenHash === tokenHash) return { ...s };
+    return null;
+  }
+
+  async touchSession(id: string, at: Date) {
+    const s = this.sessions.get(id);
+    if (s) s.lastSeenAt = at;
+  }
+
+  async deleteSession(id: string) {
+    this.sessions.delete(id);
+  }
+
+  async deleteSessionsForUser(userId: string) {
+    const ids = [...this.sessions.values()].filter((s) => s.userId === userId).map((s) => s.id);
+    ids.forEach((id) => this.sessions.delete(id));
+    return ids;
+  }
+
+  async listSessionsForUser(userId: string) {
+    return [...this.sessions.values()].filter((s) => s.userId === userId).map((s) => ({ ...s }));
+  }
+
+  async listContactIds(userId: string) {
+    const ids = new Set<string>([userId]);
+    for (const chatId of this.chatsByUser.get(userId) ?? []) {
+      for (const member of this.members.get(chatId) ?? []) ids.add(member);
+    }
+    return [...ids];
   }
 
   async saveLoginCode(code: LoginCode) {

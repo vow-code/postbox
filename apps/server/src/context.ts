@@ -1,14 +1,15 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
-import type { TokenService } from "./auth/tokens.js";
+import type { SessionService } from "./auth/sessions.js";
 import type { Mailer } from "./mail/mailer.js";
 import type { Hub } from "./realtime/hub.js";
 import type { AuthService } from "./services/auth.js";
 import type { ChatService } from "./services/chats.js";
-import type { Store, User } from "./store/types.js";
+import type { Session, Store, User } from "./store/types.js";
 
 declare module "fastify" {
   interface FastifyRequest {
     user?: User;
+    session?: Session;
   }
 }
 
@@ -16,9 +17,13 @@ declare module "fastify" {
 export interface AppContext {
   store: Store;
   mailer: Mailer;
-  tokens: TokenService;
+  sessions: SessionService;
   hub: Hub;
   auth: AuthService;
   chats: ChatService;
+  /** Resolves the session from the cookie (or a Bearer header for API clients). */
+  authenticate: (req: FastifyRequest) => Promise<{ user: User; session: Session } | null>;
   requireUser: (req: FastifyRequest, reply: FastifyReply) => Promise<void>;
+  setSessionCookie: (reply: FastifyReply, token: string) => void;
+  clearSessionCookie: (reply: FastifyReply) => void;
 }

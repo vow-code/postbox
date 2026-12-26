@@ -1,10 +1,10 @@
-import { and, asc, desc, eq, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import * as schema from "../db/schema.js";
 import { newId } from "../ids.js";
-import type { Chat, LoginCode, Message, Store, User } from "./types.js";
+import type { Chat, LoginCode, Message, Session, Store, User } from "./types.js";
 
-const { users, loginCodes, chats, chatMembers, messages } = schema;
+const { users, loginCodes, chats, chatMembers, messages, sessions } = schema;
 
 /** Works with any Drizzle Postgres driver: node-postgres in production, PGlite locally and in tests. */
 export type Database = PgDatabase<PgQueryResultHKT, typeof schema>;
@@ -40,6 +40,48 @@ export class PostgresStore implements Store {
       .returning();
     if (!row) throw new Error(`No user ${userId}`);
     return row;
+  }
+
+  async updateDisplayName(userId: string, displayName: string) {
+    const [row] = await this.db.update(users).set({ displayName }).where(eq(users.id, userId)).returning();
+    if (!row) throw new Error(`No user ${userId}`);
+    return row;
+  }
+
+  async createSession(session: Session) {
+    const [row] = await this.db.insert(sessions).values(session).returning();
+    return row!;
+  }
+
+  async findSessionByTokenHash(tokenHash: string) {
+    const [row] = await this.db.select().from(sessions).where(eq(sessions.tokenHash, tokenHash)).limit(1);
+    return row ?? null;
+  }
+
+  async touchSession(id: string, at: Date) {
+    await this.db.update(sessions).set({ lastSeenAt: at }).where(eq(sessions.id, id));
+  }
+
+  async deleteSession(id: string) {
+    await this.db.delete(sessions).where(eq(sessions.id, id));
+  }
+
+  async deleteSessionsForUser(userId: string) {
+    const rows = await this.db.delete(sessions).where(eq(sessions.userId, userId)).returning({ id: sessions.id });
+    return rows.map((r) => r.id);
+  }
+
+  async listSessionsForUser(userId: string) {
+    return this.db.select().from(sessions).where(eq(sessions.userId, userId)).orderBy(desc(sessions.lastSeenAt));
+  }
+
+  async listContactIds(userId: string) {
+    const mine = this.db.select({ chatId: chatMembers.chatId }).from(chatMembers).where(eq(chatMembers.userId, userId));
+    const rows = await this.db
+      .selectDistinct({ userId: chatMembers.userId })
+      .from(chatMembers)
+      .where(inArray(chatMembers.chatId, mine));
+    return [...new Set([userId, ...rows.map((r) => r.userId)])];
   }
 
   async saveLoginCode(code: LoginCode) {

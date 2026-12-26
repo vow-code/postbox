@@ -1,9 +1,10 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
+import fastifyCookie from "@fastify/cookie";
 import fastifyStatic from "@fastify/static";
 import fastifyWebsocket from "@fastify/websocket";
-import Fastify, { type FastifyServerOptions } from "fastify";
-import { createTokenService } from "./auth/tokens.js";
+import Fastify, { type FastifyRequest, type FastifyServerOptions } from "fastify";
+import { SESSION_COOKIE, SessionService } from "./auth/sessions.js";
 import type { Config } from "./config.js";
 import type { AppContext } from "./context.js";
 import { HttpError } from "./errors.js";
@@ -12,6 +13,7 @@ import { ConsoleMailer, type Mailer } from "./mail/mailer.js";
 import { Hub } from "./realtime/hub.js";
 import { authRoutes } from "./routes/auth.js";
 import { chatRoutes } from "./routes/chats.js";
+import { meRoutes } from "./routes/me.js";
 import { realtimeRoutes } from "./routes/realtime.js";
 import { AuthService } from "./services/auth.js";
 import { ChatService } from "./services/chats.js";
@@ -30,23 +32,60 @@ export async function buildApp({ config, store = new MemoryStore(), mailer, logg
   const app = Fastify({ logger, trustProxy: config.NODE_ENV === "production" });
   const outbox = mailer ?? createMailer(config, (line) => app.log.info(line));
   const logError = (msg: string, err?: unknown) => app.log.error({ err }, msg);
-  const tokens = createTokenService(config.JWT_SECRET, config.SESSION_TTL);
+  const sessions = new SessionService(store, config.JWT_SECRET, config.SESSION_TTL);
   const hub = new Hub();
+  const secureCookies = config.NODE_ENV === "production";
+  const appOrigin = new URL(config.APP_URL).host;
+
+  /**
+   * Cookies ride along on cross-site requests, so a state-changing request
+   * must come from our own pages: SameSite=Lax blocks most of it, and this
+   * Origin check covers the rest (CSRF protection).
+   */
+  const fromOurOrigin = (req: FastifyRequest) => {
+    const origin = req.headers.origin;
+    if (!origin) return true; // same-origin navigations and non-browser clients
+    try {
+      const host = new URL(origin).host;
+      return host === req.headers.host || host === appOrigin;
+    } catch {
+      return false;
+    }
+  };
+
+  const authenticate = async (req: FastifyRequest) => {
+    const header = req.headers.authorization;
+    const bearer = header?.startsWith("Bearer ") ? header.slice(7) : undefined;
+    const cookie = req.cookies[SESSION_COOKIE];
+    if (cookie && !bearer && !fromOurOrigin(req)) return null;
+    return sessions.resolve(bearer ?? cookie);
+  };
 
   const ctx: AppContext = {
     store,
     mailer: outbox,
-    tokens,
+    sessions,
     hub,
-    auth: new AuthService(store, outbox, tokens, config.APP_URL, logError),
+    auth: new AuthService(store, outbox, sessions, config.APP_URL, logError),
     chats: new ChatService(store, hub, { mailer: outbox, appUrl: config.APP_URL, log: logError }),
+    authenticate,
     async requireUser(req) {
-      const header = req.headers.authorization;
-      const token = header?.startsWith("Bearer ") ? header.slice(7) : undefined;
-      const userId = await tokens.verify(token);
-      const user = userId ? await store.findUserById(userId) : null;
-      if (!user) throw new HttpError(401, "Sign in to continue.");
-      req.user = user;
+      const auth = await authenticate(req);
+      if (!auth) throw new HttpError(401, "Sign in to continue.");
+      req.user = auth.user;
+      req.session = auth.session;
+    },
+    setSessionCookie(reply, token) {
+      reply.setCookie(SESSION_COOKIE, token, {
+        httpOnly: true, // page scripts can't read it, so an XSS bug can't steal it
+        sameSite: "lax",
+        secure: secureCookies,
+        path: "/",
+        maxAge: sessions.maxAgeSeconds,
+      });
+    },
+    clearSessionCookie(reply) {
+      reply.clearCookie(SESSION_COOKIE, { path: "/", httpOnly: true, sameSite: "lax", secure: secureCookies });
     },
   };
 
@@ -63,9 +102,11 @@ export async function buildApp({ config, store = new MemoryStore(), mailer, logg
     return reply.code(500).send({ error: "Something went wrong on our side." });
   });
 
+  await app.register(fastifyCookie);
   await app.register(fastifyWebsocket);
   app.get("/api/health", async () => ({ ok: true }));
   await app.register(async (scope) => authRoutes(scope, ctx));
+  await app.register(async (scope) => meRoutes(scope, ctx));
   await app.register(async (scope) => chatRoutes(scope, ctx));
   await app.register(async (scope) => realtimeRoutes(scope, ctx));
 

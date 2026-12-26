@@ -1,50 +1,51 @@
 import type { AuthResponse, ChatDto, MessageDto, ServerEvent, UserDto } from "@postbox/shared";
 import { useCallback, useEffect, useState } from "react";
-import { ApiError, api, connectRealtime, session } from "./api";
+import { ApiError, api, connectRealtime } from "./api";
 import { ChatView } from "./components/ChatView";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { NewChat } from "./components/NewChat";
+import { Settings } from "./components/Settings";
 import { SignIn } from "./components/SignIn";
 
 export function App() {
   const [me, setMe] = useState<UserDto | null>(null);
-  const [checking, setChecking] = useState(Boolean(session.get()));
+  const [checking, setChecking] = useState(true);
 
+  // The httpOnly cookie is invisible to scripts, so ask the server who we are.
   useEffect(() => {
-    if (!session.get()) return;
     api
       .me()
       .then(setMe)
-      .catch(() => session.clear())
+      .catch(() => setMe(null))
       .finally(() => setChecking(false));
   }, []);
+
+  const signedOut = useCallback(() => setMe(null), []);
 
   if (checking) return <div className="center muted">Loading…</div>;
   if (!me)
     return (
-      <SignIn
-        onSignedIn={(auth: AuthResponse) => {
-          session.set(auth.token);
-          setMe(auth.user);
-        }}
-      />
+      <SignIn onSignedIn={(auth: AuthResponse) => setMe(auth.user)} />
     );
   return (
-    <Messenger
-      me={me}
-      onSignOut={() => {
-        session.clear();
-        setMe(null);
-      }}
-    />
+    <Messenger me={me} onMeChanged={setMe} onSignedOut={signedOut} />
   );
 }
 
-function Messenger({ me, onSignOut }: { me: UserDto; onSignOut: () => void }) {
+function Messenger({
+  me,
+  onMeChanged,
+  onSignedOut,
+}: {
+  me: UserDto;
+  onMeChanged: (user: UserDto) => void;
+  onSignedOut: () => void;
+}) {
   const [chats, setChats] = useState<ChatDto[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Record<string, MessageDto[]>>({});
   const [composing, setComposing] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const [online, setOnline] = useState(false);
 
   const upsertChat = useCallback((chat: ChatDto) => {
@@ -56,10 +57,23 @@ function Messenger({ me, onSignOut }: { me: UserDto; onSignOut: () => void }) {
     api
       .chats()
       .then(setChats)
-      .catch((e) => e instanceof ApiError && e.status === 401 && onSignOut());
+      .catch((e) => e instanceof ApiError && e.status === 401 && onSignedOut());
 
     const onEvent = (e: ServerEvent) => {
       if (e.type === "chat.created") upsertChat(e.chat);
+      if (e.type === "user.updated") {
+        const u = e.user;
+        if (u.id === me.id) onMeChanged(u);
+        // Refresh names in chat member lists, and the title of direct chats.
+        setChats((list) =>
+          list.map((c) => {
+            if (!c.members.some((m) => m.id === u.id)) return c;
+            const members = c.members.map((m) => (m.id === u.id ? u : m));
+            const title = c.kind === "direct" && u.id !== me.id ? u.displayName : c.title;
+            return { ...c, members, title };
+          }),
+        );
+      }
       if (e.type === "message.created") {
         const m = e.message;
         setMessages((all) => {
@@ -77,8 +91,8 @@ function Messenger({ me, onSignOut }: { me: UserDto; onSignOut: () => void }) {
         });
       }
     };
-    return connectRealtime(onEvent, setOnline);
-  }, [onSignOut, upsertChat]);
+    return connectRealtime(onEvent, setOnline, onSignedOut);
+  }, [me.id, onMeChanged, onSignedOut, upsertChat]);
 
   // Load history when a chat is opened for the first time.
   useEffect(() => {
@@ -89,7 +103,7 @@ function Messenger({ me, onSignOut }: { me: UserDto; onSignOut: () => void }) {
   const active = chats.find((c) => c.id === activeId) ?? null;
 
   return (
-    <div className={`app ${active || composing ? "has-main" : ""}`}>
+    <div className={`app ${active || composing || showSettings ? "has-main" : ""}`}>
       <aside className="sidebar">
         <header>
           <div>
@@ -99,11 +113,16 @@ function Messenger({ me, onSignOut }: { me: UserDto; onSignOut: () => void }) {
             </div>
             <div className="muted tiny">build {__APP_BUILD__}</div>
           </div>
-          <button className="link" onClick={onSignOut}>
-            Sign out
-          </button>
+          <div className="row">
+            <button className="link" onClick={() => (setShowSettings(true), setActiveId(null), setComposing(false))}>
+              Profile
+            </button>
+            <button className="link" onClick={() => void api.signOut().finally(onSignedOut)}>
+              Sign out
+            </button>
+          </div>
         </header>
-        <button className="new" onClick={() => (setComposing(true), setActiveId(null))}>
+        <button className="new" onClick={() => (setComposing(true), setActiveId(null), setShowSettings(false))}>
           + New chat
         </button>
         <ul className="chat-list">
@@ -112,7 +131,7 @@ function Messenger({ me, onSignOut }: { me: UserDto; onSignOut: () => void }) {
             <li key={c.id}>
               <button
                 className={c.id === activeId ? "active" : ""}
-                onClick={() => (setActiveId(c.id), setComposing(false))}
+                onClick={() => (setActiveId(c.id), setComposing(false), setShowSettings(false))}
               >
                 <strong>{c.title}</strong>
                 <span className="muted small">{c.lastMessage?.body ?? (c.kind === "group" ? "Group created" : "New chat")}</span>
@@ -122,7 +141,9 @@ function Messenger({ me, onSignOut }: { me: UserDto; onSignOut: () => void }) {
         </ul>
       </aside>
       <main>
-        {composing ? (
+        {showSettings ? (
+          <Settings me={me} onUpdated={onMeChanged} onSignedOut={onSignedOut} onClose={() => setShowSettings(false)} />
+        ) : composing ? (
           <NewChat
             onCancel={() => setComposing(false)}
             onCreated={(chat) => {
@@ -138,8 +159,8 @@ function Messenger({ me, onSignOut }: { me: UserDto; onSignOut: () => void }) {
         ) : (
           <div className="center muted">Pick a chat or start a new one.</div>
         )}
-        {(active || composing) && (
-          <button className="back link" onClick={() => (setActiveId(null), setComposing(false))}>
+        {(active || composing || showSettings) && (
+          <button className="back link" onClick={() => (setActiveId(null), setComposing(false), setShowSettings(false))}>
             ← Chats
           </button>
         )}

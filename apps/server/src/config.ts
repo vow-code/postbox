@@ -4,8 +4,10 @@ const EnvSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().int().positive().default(3000),
   HOST: z.string().default("0.0.0.0"),
+  /** Secret that protects session tokens (they're stored as an HMAC with it). Name kept for older .env files. */
   JWT_SECRET: z.string().min(16, "JWT_SECRET must be at least 16 characters"),
-  SESSION_TTL: z.string().default("7d"),
+  /** How long a device stays signed in, e.g. 30d, 12h. */
+  SESSION_TTL: z.string().regex(/^\d+\s*[smhd]$/, "use a duration like 30d or 12h").default("30d"),
   /** console: print emails (and show them in the dev inbox). resend / smtp: really send them. */
   MAILER: z.enum(["console", "resend", "smtp"]).default("console"),
   MAIL_FROM: z.string().default("Postbox <onboarding@resend.dev>"),

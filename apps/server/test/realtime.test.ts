@@ -14,7 +14,7 @@ afterEach(async () => {
 
 /** Opens a socket and collects events; `next(type)` waits for the next one of that type. */
 function connect(port: number, token: string) {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?token=${token}`);
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { cookie: `postbox_session=${token}` } });
   sockets.push(ws);
   const events: ServerEvent[] = [];
   const waiters: Array<() => void> = [];
@@ -70,7 +70,7 @@ describe.each(storeKinds)("realtime delivery (%s store)", (kind) => {
     t = await makeApp(kind);
     await t.app.listen({ port: 0, host: "127.0.0.1" });
     const port = (t.app.server.address() as AddressInfo).port;
-    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?token=forged`);
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { cookie: "postbox_session=forged" } });
     sockets.push(ws);
     const code = await new Promise<number>((resolve) => ws.on("close", (c) => resolve(c)));
     expect(code).toBe(4401);

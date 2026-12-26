@@ -6,7 +6,7 @@ import { ConsoleMailer, type MailMessage, type Mailer } from "../src/mail/mailer
 import { ResendMailer } from "../src/mail/resend.js";
 import { SmtpMailer } from "../src/mail/smtp.js";
 import { inviteEmail, signInCodeEmail } from "../src/mail/templates.js";
-import { bearer, lastCode, makeApp, signIn } from "./helpers.js";
+import { bearer, lastCode, makeApp, sessionToken, signIn } from "./helpers.js";
 
 const base = { NODE_ENV: "test", JWT_SECRET: "test-secret-at-least-16-chars" };
 
@@ -135,7 +135,7 @@ describe("invites and failures", () => {
       url: "/api/auth/verify",
       payload: { email: "asha@x.io", code: lastCode(mailer.inner as ConsoleMailer, "asha@x.io") },
     });
-    const { token } = verify.json();
+    const token = sessionToken(verify);
 
     mailer.failFor.add("newbie@x.io");
     const chat = await app.inject({

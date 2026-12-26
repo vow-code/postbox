@@ -7,7 +7,7 @@ One milestone a day, each ending in a commit that builds and passes tests.
 - [x] **Day 1** Monorepo (server, web, shared). Email code sign-in, chats by email with invites, live messages over websocket, React UI, 16 tests.
 - [x] **Day 2** Postgres with Drizzle: schema, migrations, `PostgresStore` behind the `Store` interface, built-in PGlite for zero-setup local dev, Docker Compose for a local Postgres. The same tests run against every store, and CI runs them against real Postgres.
 - [x] **Day 3** Real email through Resend or SMTP, with HTML templates. Invite email when you add someone who hasn't joined, rate limited per sender and recipient. Per IP rate limits on sign-in.
-- [ ] **Day 4** Sessions in httpOnly cookies, sign out everywhere, websocket auth by cookie, edit your display name.
+- [x] **Day 4** Revocable sessions in httpOnly cookies, list of signed-in devices, sign out and sign out everywhere (closes live sockets), websocket auth by cookie, CSRF protection, edit your display name with live updates.
 - [ ] **Day 5** GitHub Actions CI (typecheck, test, build) and the first public deploy on Render with a Neon Postgres database.
 - [ ] **Day 6** Structured logging with request ids, readiness checks, graceful shutdown, consistent error codes.
 

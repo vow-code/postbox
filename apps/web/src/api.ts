@@ -1,12 +1,9 @@
-import type { AuthResponse, ChatDto, MessageDto, OutboxEntry, ServerEvent, UserDto } from "@postbox/shared";
+import type { AuthResponse, ChatDto, MessageDto, OutboxEntry, ServerEvent, SessionDto, UserDto } from "@postbox/shared";
 
-const TOKEN_KEY = "postbox.token";
-
-export const session = {
-  get: () => localStorage.getItem(TOKEN_KEY),
-  set: (token: string) => localStorage.setItem(TOKEN_KEY, token),
-  clear: () => localStorage.removeItem(TOKEN_KEY),
-};
+/**
+ * The session lives in an httpOnly cookie that the browser sends by itself,
+ * so this file never sees or stores a token.
+ */
 
 export class ApiError extends Error {
   constructor(
@@ -18,13 +15,10 @@ export class ApiError extends Error {
 }
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const token = session.get();
   const res = await fetch(path, {
     method,
-    headers: {
-      ...(body !== undefined ? { "content-type": "application/json" } : {}),
-      ...(token ? { authorization: `Bearer ${token}` } : {}),
-    },
+    credentials: "same-origin",
+    headers: body !== undefined ? { "content-type": "application/json" } : {},
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   if (res.status === 204) return undefined as T;
@@ -36,7 +30,11 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 export const api = {
   requestCode: (email: string) => call<void>("POST", "/api/auth/request-code", { email }),
   verify: (email: string, code: string) => call<AuthResponse>("POST", "/api/auth/verify", { email, code }),
+  signOut: () => call<void>("POST", "/api/auth/sign-out"),
+  signOutEverywhere: () => call<void>("POST", "/api/auth/sign-out-everywhere"),
   me: () => call<UserDto>("GET", "/api/me"),
+  updateMe: (displayName: string) => call<UserDto>("PATCH", "/api/me", { displayName }),
+  sessions: () => call<SessionDto[]>("GET", "/api/me/sessions"),
   chats: () => call<ChatDto[]>("GET", "/api/chats"),
   createChat: (emails: string[], name?: string) => call<ChatDto>("POST", "/api/chats", { emails, name }),
   messages: (chatId: string, before?: string) =>
@@ -45,17 +43,24 @@ export const api = {
   outbox: () => call<OutboxEntry[]>("GET", "/api/dev/outbox"),
 };
 
-/** Keeps one websocket open, reconnecting with backoff, and hands events to `onEvent`. */
-export function connectRealtime(onEvent: (e: ServerEvent) => void, onStatus: (online: boolean) => void) {
+/**
+ * Keeps one websocket open, reconnecting with backoff, and hands events to `onEvent`.
+ * The browser sends the session cookie with the connection. Close code 4401 means
+ * this device was signed out (here or from another device), so `onSignedOut` runs.
+ */
+export function connectRealtime(
+  onEvent: (e: ServerEvent) => void,
+  onStatus: (online: boolean) => void,
+  onSignedOut: () => void,
+) {
   let ws: WebSocket | null = null;
   let stopped = false;
   let delay = 500;
 
   const open = () => {
-    const token = session.get();
-    if (!token || stopped) return;
+    if (stopped) return;
     const proto = location.protocol === "https:" ? "wss" : "ws";
-    ws = new WebSocket(`${proto}://${location.host}/ws?token=${encodeURIComponent(token)}`);
+    ws = new WebSocket(`${proto}://${location.host}/ws`);
     ws.onopen = () => {
       delay = 500;
       onStatus(true);
@@ -63,7 +68,11 @@ export function connectRealtime(onEvent: (e: ServerEvent) => void, onStatus: (on
     ws.onmessage = (msg) => onEvent(JSON.parse(msg.data));
     ws.onclose = (e) => {
       onStatus(false);
-      if (stopped || e.code === 4401) return;
+      if (stopped) return;
+      if (e.code === 4401) {
+        onSignedOut();
+        return;
+      }
       setTimeout(open, delay);
       delay = Math.min(delay * 2, 10_000);
     };

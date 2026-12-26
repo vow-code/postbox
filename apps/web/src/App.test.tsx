@@ -8,8 +8,18 @@ import { App } from "./App";
  */
 const BASE = "http://127.0.0.1:3517";
 const realFetch = globalThis.fetch;
+/** Plays the browser's part: holds the session cookie and sends it back. */
+let sessionCookie: string | null = null;
 beforeAll(() => {
-  globalThis.fetch = (input, init) => realFetch(new URL(String(input), BASE), init);
+  globalThis.fetch = async (input, init) => {
+    const headers = new Headers(init?.headers);
+    if (sessionCookie && !headers.has("cookie")) headers.set("cookie", `postbox_session=${sessionCookie}`);
+    const res = await realFetch(new URL(String(input), BASE), { ...init, headers });
+    const set = res.headers.get("set-cookie");
+    const match = set && /postbox_session=([^;]*)/.exec(set);
+    if (match) sessionCookie = match[1] || null;
+    return res;
+  };
   // jsdom has no layout engine and its own event classes, so stub the two
   // browser features it can't provide. Realtime delivery is covered by the server tests.
   // Current Chrome returns a Promise from scrollIntoView; returning one from an
@@ -29,20 +39,23 @@ afterAll(() => {
 });
 afterEach(() => {
   cleanup();
-  localStorage.clear();
+  sessionCookie = null;
 });
 
 const json = (token?: string) => ({
   "content-type": "application/json",
-  ...(token ? { authorization: `Bearer ${token}` } : {}),
+  ...(token ? { cookie: `postbox_session=${token}` } : {}),
 });
 
+/** Signs in and returns the session token, without keeping it as "the browser's" cookie. */
 async function signIn(email: string): Promise<string> {
   await fetch("/api/auth/request-code", { method: "POST", headers: json(), body: JSON.stringify({ email }) });
   const outbox: Array<{ to: string; text: string }> = await (await fetch("/api/dev/outbox")).json();
   const code = outbox.find((m) => m.to === email)!.text.match(/\d{6}/)![0];
   const res = await fetch("/api/auth/verify", { method: "POST", headers: json(), body: JSON.stringify({ email, code }) });
-  return (await res.json()).token;
+  const token = /postbox_session=([^;]+)/.exec(res.headers.get("set-cookie") ?? "")![1]!;
+  sessionCookie = null;
+  return token;
 }
 
 describe("two people chatting", () => {
@@ -61,7 +74,7 @@ describe("two people chatting", () => {
     });
 
     // Ravi signs in for the first time, in "the second browser".
-    localStorage.setItem("postbox.token", await signIn(ravi));
+    sessionCookie = await signIn(ravi);
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: new RegExp(`asha-${tag}`) }));
 

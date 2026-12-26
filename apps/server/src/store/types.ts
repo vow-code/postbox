@@ -37,6 +37,16 @@ export interface LoginCode {
   attempts: number;
 }
 
+export interface Session {
+  id: string;
+  userId: string;
+  tokenHash: string;
+  userAgent: string | null;
+  createdAt: Date;
+  lastSeenAt: Date;
+  expiresAt: Date;
+}
+
 export interface Store {
   // users
   findUserByEmail(email: string): Promise<User | null>;
@@ -44,6 +54,18 @@ export interface Store {
   /** Returns the existing user for this email, or creates an invited (not yet joined) one. */
   upsertUserByEmail(email: string): Promise<User>;
   markJoined(userId: string, at: Date): Promise<User>;
+  updateDisplayName(userId: string, displayName: string): Promise<User>;
+
+  // sessions (one per signed-in device)
+  createSession(session: Session): Promise<Session>;
+  findSessionByTokenHash(tokenHash: string): Promise<Session | null>;
+  touchSession(id: string, at: Date): Promise<void>;
+  deleteSession(id: string): Promise<void>;
+  /** Returns the ids of the deleted sessions. */
+  deleteSessionsForUser(userId: string): Promise<string[]>;
+  listSessionsForUser(userId: string): Promise<Session[]>;
+  /** Ids of everyone who shares at least one chat with this user (including the user). */
+  listContactIds(userId: string): Promise<string[]>;
 
   // sign-in codes (one active code per email)
   saveLoginCode(code: LoginCode): Promise<void>;

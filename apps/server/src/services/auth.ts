@@ -1,7 +1,7 @@
 import type { UserDto } from "@postbox/shared";
 import { CODE_TTL_MS, MAX_ATTEMPTS, codeMatches, generateCode, hashCode } from "../auth/codes.js";
 import { RateLimiter } from "../auth/rate-limit.js";
-import type { TokenService } from "../auth/tokens.js";
+import type { SessionService } from "../auth/sessions.js";
 import { HttpError } from "../errors.js";
 import type { Mailer } from "../mail/mailer.js";
 import { signInCodeEmail } from "../mail/templates.js";
@@ -21,7 +21,7 @@ export class AuthService {
   constructor(
     private store: Store,
     private mailer: Mailer,
-    private tokens: TokenService,
+    private sessions: SessionService,
     private appUrl: string,
     private log: (msg: string, err?: unknown) => void = () => {},
   ) {}
@@ -50,7 +50,13 @@ export class AuthService {
     }
   }
 
-  async verifyCode(email: string, code: string, ip = "unknown"): Promise<{ token: string; user: UserDto }> {
+  /** Checks the code and opens a session for this device. The caller puts the token in a cookie. */
+  async verifyCode(
+    email: string,
+    code: string,
+    ip = "unknown",
+    userAgent?: string,
+  ): Promise<{ token: string; user: UserDto }> {
     if (!this.ipVerifyLimiter.take(ip)) {
       throw new HttpError(429, "Too many attempts. Try again in a few minutes.");
     }
@@ -68,6 +74,7 @@ export class AuthService {
     await this.store.deleteLoginCode(email); // one use only
     const user = await this.store.upsertUserByEmail(email);
     const joined = await this.store.markJoined(user.id, new Date());
-    return { token: await this.tokens.issue(joined.id), user: toUserDto(joined) };
+    const { token } = await this.sessions.create(joined.id, userAgent);
+    return { token, user: toUserDto(joined) };
   }
 }

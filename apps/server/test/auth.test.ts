@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { bearer, lastCode, makeApp, signIn, storeKinds } from "./helpers.js";
+import { bearer, lastCode, makeApp, sessionToken, signIn, storeKinds } from "./helpers.js";
 
 let t: Awaited<ReturnType<typeof makeApp>>;
 afterEach(async () => t?.app.close());
@@ -23,8 +23,10 @@ describe.each(storeKinds)("sign in by email code (%s store)", (kind) => {
       payload: { email: "asha@example.com", code },
     });
     expect(verify.statusCode).toBe(200);
-    const { token, user } = verify.json();
+    const { user } = verify.json();
     expect(user).toMatchObject({ email: "asha@example.com", joined: true });
+    expect(verify.json().token).toBeUndefined(); // the token only travels in the httpOnly cookie
+    const token = sessionToken(verify);
 
     const me = await t.app.inject({ method: "GET", url: "/api/me", headers: bearer(token) });
     expect(me.json()).toMatchObject({ email: "asha@example.com" });
@@ -75,10 +77,10 @@ describe.each(storeKinds)("sign in by email code (%s store)", (kind) => {
     expect((await t.app.inject({ method: "GET", url: "/api/me", headers: bearer("forged") })).statusCode).toBe(401);
   });
 
-  it("issues tokens that identify the user", async () => {
+  it("opens a session that identifies the user", async () => {
     t = await makeApp(kind);
     const { token, user } = await signIn(t, "d@x.io");
-    expect(await t.ctx.tokens.verify(token)).toBe(user.id);
+    expect((await t.ctx.sessions.resolve(token))?.user.id).toBe(user.id);
   });
 });
 

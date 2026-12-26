@@ -17,6 +17,8 @@ In the right window, sign in as that second email. The chat and the message are 
 Reply from the right window. It appears instantly on the left. Make a group with two emails to show groups.
 "Messages are written over HTTP and pushed over websockets to every device the person has open."
 
+Optional if there's time: rename yourself under *Profile* and the other window updates live; *Sign out everywhere* logs out the other tab instantly.
+
 **1:45 to 2:00 · How it's built.**
 Show the README diagram: "TypeScript end to end. Fastify, React, one shared zod contract, the store and mailer behind interfaces so Postgres and real email drop in without touching routes. Tests run in CI and I push a milestone every day."
 

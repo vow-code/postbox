@@ -4,18 +4,19 @@
 
 Phone numbers are personal. Sharing one to join a group chat with a club, a class or people you just met shouldn't be the price of talking. In Postbox you sign in with a code sent to your email, and you start a chat or a group by typing people's email addresses. If someone hasn't joined yet, the chat is waiting for them the first time they sign in.
 
-> Status: **day 2 of a 30 day build**, pushed daily. See [the roadmap](docs/ROADMAP.md).
+> Status: **day 3 of a 30 day build**, pushed daily. See [the roadmap](docs/ROADMAP.md).
 
 ## What works today
 
-- Passwordless sign-in: enter your email, get a 6 digit code, you're in. Codes are hashed at rest, single use, expire in 10 minutes, lock after 5 wrong guesses, and requests are rate limited.
+- Passwordless sign-in: enter your email, get a 6 digit code, you're in. Codes are hashed at rest, single use, expire in 10 minutes, lock after 5 wrong guesses, and requests are rate limited per email and per client IP.
 - Start a direct chat or a named group by email. Direct chats are de-duplicated, so asking twice opens the same chat.
-- Invite by email: people without an account become "invited" members and see the chat as soon as they sign in.
+- Invite by email: people without an account become "invited" members, get an invite email, and see the chat as soon as they sign in. Invites are rate limited per sender and per recipient so the app can't be used to spam.
+- Real email (day 3) through Resend or any SMTP server, with HTML and plain-text versions. Locally it prints emails instead, so you need no account to develop.
 - Real-time delivery over websockets to every open tab or device, with automatic reconnect.
 - Message history with cursor pagination.
 - Postgres storage (day 2) with versioned SQL migrations that run on startup. Locally it uses PGlite, a real Postgres engine built into the app, so there's nothing to install; in production it connects to any Postgres via `DATABASE_URL`.
 - A responsive React web app, and a dev inbox panel that shows "sent" emails so you can demo several users without real inboxes.
-- 32 tests locally and 44 in CI. The server's behaviour tests run against the in-memory store, PGlite, and in CI a real Postgres server, so the stores can't drift apart.
+- 43 tests locally and 55 in CI. The server's behaviour tests run against the in-memory store, PGlite, and in CI a real Postgres server, so the stores can't drift apart.
 
 ## Architecture
 
@@ -29,7 +30,7 @@ Phone numbers are personal. Sharing one to join a group chat with a club, a clas
 │ routes/      auth · chats · realtime        (thin: validate with shared zod schemas)   │
 │ services/    AuthService · ChatService      (business rules, no HTTP in here)          │
 │ realtime/    Hub: userId ─► open sockets, fans events out to chat members              │
-│ mail/        Mailer interface ─► ConsoleMailer (day 1) · Resend/SMTP (day 3)           │
+│ mail/        Mailer interface ─► Console (dev) · Resend · SMTP, plus email templates     │
 │ store/       Store interface ─► PostgresStore (Drizzle) · MemoryStore (tests)          │
 │ db/          schema + migrations ─► Postgres via DATABASE_URL, else built-in PGlite    │
 └───────────────────────────────────────────────────────────────────────────────────────┘
@@ -39,7 +40,7 @@ Phone numbers are personal. Sharing one to join a group chat with a club, a clas
 Design choices worth knowing:
 
 - **Writes over HTTP, delivery over websocket.** Sending a message is a validated, testable `POST`; the socket only pushes events. That keeps retries and idempotency simple later (day 13).
-- **Interfaces at the edges.** `Store`, `Mailer` and the `Hub` are swappable. Day 2 swapped in Postgres without touching a route, and day 3 (real email) and day 22 (Redis pub/sub across instances) work the same way.
+- **Interfaces at the edges.** `Store`, `Mailer` and the `Hub` are swappable. Day 2 swapped in Postgres and day 3 added real email without touching a route; day 22 (Redis pub/sub across instances) will work the same way.
 - **Race-safe writes.** Inviting the same email twice at once creates one user, and two people opening the same direct chat at once get one chat, enforced by unique constraints rather than application checks.
 - **One contract.** Request bodies and websocket events are defined once in `packages/shared` and checked by the TypeScript compiler on both sides.
 - **Time-sortable ids** (`msg_<time><counter><random>`) make "messages before X" pagination a string comparison in any store.
@@ -49,11 +50,13 @@ Design choices worth knowing:
 
 Requirements: Node.js 22 or newer.
 
-1. Install dependencies:
+1. Install dependencies exactly as locked:
 
    ```bash
-   npm install
+   npm ci
    ```
+
+   Use `npm ci` rather than `npm install`. It installs the versions in `package-lock.json` without rewriting the file, so `git pull` never conflicts on it.
 
 2. Create your `.env` file from the example. **The server won't start without it**, and the web app then shows `ECONNREFUSED` proxy errors because nothing is listening on port 3000.
 
@@ -76,6 +79,10 @@ Requirements: Node.js 22 or newer.
    Both should log that they're running. If you only see the web app, check the `[server]` lines for a configuration error.
 
 4. Open http://localhost:5173, enter any email, and read the code from the yellow dev inbox under the form (or the server log). To chat as a second person, open a private window (or another browser) and sign in with a different email. Two tabs in the same window share one sign-in.
+
+To send real emails instead of printing them, follow [docs/EMAIL.md](docs/EMAIL.md).
+
+To update to the latest code later: `git pull`, then `npm ci`, then `npm run dev`.
 
 Data is saved in `apps/server/data/` (ignored by git), so chats and sign-ins survive restarts. Delete that folder to start fresh.
 

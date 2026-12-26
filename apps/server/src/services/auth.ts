@@ -4,6 +4,7 @@ import { RateLimiter } from "../auth/rate-limit.js";
 import type { TokenService } from "../auth/tokens.js";
 import { HttpError } from "../errors.js";
 import type { Mailer } from "../mail/mailer.js";
+import { signInCodeEmail } from "../mail/templates.js";
 import type { Store, User } from "../store/types.js";
 
 export function toUserDto(user: User): UserDto {
@@ -11,22 +12,26 @@ export function toUserDto(user: User): UserDto {
 }
 
 export class AuthService {
-  // At most 5 codes per email per 15 minutes.
+  // Per email: at most 5 codes per 15 minutes, so nobody's inbox gets flooded.
   private codeLimiter = new RateLimiter(5, 15 * 60 * 1000);
+  // Per IP: caps how many addresses one client can send codes to, and how many guesses it can make.
+  private ipCodeLimiter = new RateLimiter(20, 15 * 60 * 1000);
+  private ipVerifyLimiter = new RateLimiter(50, 15 * 60 * 1000);
 
   constructor(
     private store: Store,
     private mailer: Mailer,
     private tokens: TokenService,
     private appUrl: string,
+    private log: (msg: string, err?: unknown) => void = () => {},
   ) {}
 
   /**
    * Emails a 6 digit code. Always succeeds from the caller's view (unless rate
    * limited), so the endpoint can't be used to find out who has an account.
    */
-  async requestCode(email: string): Promise<void> {
-    if (!this.codeLimiter.take(email)) {
+  async requestCode(email: string, ip = "unknown"): Promise<void> {
+    if (!this.ipCodeLimiter.take(ip) || !this.codeLimiter.take(email)) {
       throw new HttpError(429, "Too many codes requested. Try again in a few minutes.");
     }
     const code = generateCode();
@@ -36,14 +41,19 @@ export class AuthService {
       expiresAt: new Date(Date.now() + CODE_TTL_MS),
       attempts: 0,
     });
-    await this.mailer.send({
-      to: email,
-      subject: `${code} is your Postbox code`,
-      text: `Your Postbox sign-in code is ${code}.\nIt expires in 10 minutes.\n\nOpen ${this.appUrl} to continue.\nIf you didn't ask for this, you can ignore this email.`,
-    });
+    try {
+      await this.mailer.send(signInCodeEmail(email, code, this.appUrl));
+    } catch (err) {
+      this.log("sign-in email failed", err);
+      await this.store.deleteLoginCode(email);
+      throw new HttpError(502, "We couldn't send the email just now. Please try again in a minute.");
+    }
   }
 
-  async verifyCode(email: string, code: string): Promise<{ token: string; user: UserDto }> {
+  async verifyCode(email: string, code: string, ip = "unknown"): Promise<{ token: string; user: UserDto }> {
+    if (!this.ipVerifyLimiter.take(ip)) {
+      throw new HttpError(429, "Too many attempts. Try again in a few minutes.");
+    }
     const saved = await this.store.getLoginCode(email);
     const invalid = new HttpError(401, "That code is wrong or has expired.");
     if (!saved) throw invalid;

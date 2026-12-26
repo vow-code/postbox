@@ -1,5 +1,8 @@
 import type { ChatDto, MessageDto } from "@postbox/shared";
+import { RateLimiter } from "../auth/rate-limit.js";
 import { HttpError } from "../errors.js";
+import type { Mailer } from "../mail/mailer.js";
+import { inviteEmail } from "../mail/templates.js";
 import { newId } from "../ids.js";
 import type { Hub } from "../realtime/hub.js";
 import type { Chat, Message, Store, User } from "../store/types.js";
@@ -9,10 +12,22 @@ export function toMessageDto(m: Message): MessageDto {
   return { id: m.id, chatId: m.chatId, senderId: m.senderId, body: m.body, createdAt: m.createdAt.toISOString() };
 }
 
+export interface InviteOptions {
+  mailer: Mailer;
+  appUrl: string;
+  log?: (msg: string, err?: unknown) => void;
+}
+
 export class ChatService {
+  // Invite emails go to people who never signed up, so they're capped tightly:
+  // per sender (no bulk inviting) and per recipient (nobody gets flooded).
+  private invitesBySender = new RateLimiter(20, 60 * 60 * 1000);
+  private invitesByRecipient = new RateLimiter(3, 60 * 60 * 1000);
+
   constructor(
     private store: Store,
     private hub: Hub,
+    private invites?: InviteOptions,
   ) {}
 
   /**
@@ -36,6 +51,7 @@ export class ChatService {
         { id: newId("cht"), kind: "direct", name: null, createdBy: me.id, createdAt: new Date(), directKey },
         memberIds,
       );
+      await this.sendInvites(me, users, null);
       return { chat: await this.announce(chat, memberIds, me.id), created: true };
     }
 
@@ -44,7 +60,29 @@ export class ChatService {
       { id: newId("cht"), kind: "group", name, createdBy: me.id, createdAt: new Date(), directKey: null },
       memberIds,
     );
+    await this.sendInvites(me, users, name);
     return { chat: await this.announce(chat, memberIds, me.id), created: true };
+  }
+
+  /**
+   * Emails people who haven't joined yet. Best effort: a failed or rate-limited
+   * invite never stops the chat from being created, because it's waiting for
+   * them in the app either way.
+   */
+  private async sendInvites(me: User, users: User[], chatName: string | null) {
+    if (!this.invites) return;
+    const { mailer, appUrl, log } = this.invites;
+    const pending = users.filter((u) => u.joinedAt === null);
+    await Promise.all(
+      pending.map(async (u) => {
+        if (!this.invitesBySender.take(me.id) || !this.invitesByRecipient.take(u.email)) return;
+        try {
+          await mailer.send(inviteEmail(u.email, me, chatName, appUrl));
+        } catch (err) {
+          log?.(`invite email to ${u.email} failed`, err);
+        }
+      }),
+    );
   }
 
   async listChats(me: User): Promise<ChatDto[]> {

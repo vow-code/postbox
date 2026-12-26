@@ -39,7 +39,7 @@ export function NewChat({ onCreated, onCancel }: { onCreated: (chat: ChatDto) =>
           <input id="group-name" required value={name} onChange={(e) => setName(e.target.value)} placeholder="Weekend trip" />
         </>
       )}
-      <p className="muted small">People who haven't joined yet will find the chat waiting when they sign in.</p>
+      <p className="muted small">People who haven't joined yet get an email invite, and the chat is waiting when they sign in.</p>
       <div className="row">
         <button disabled={list.length === 0}>{isGroup ? "Create group" : "Start chat"}</button>
         <button type="button" className="link" onClick={onCancel}>

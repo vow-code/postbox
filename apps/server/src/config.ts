@@ -6,8 +6,12 @@ const EnvSchema = z.object({
   HOST: z.string().default("0.0.0.0"),
   JWT_SECRET: z.string().min(16, "JWT_SECRET must be at least 16 characters"),
   SESSION_TTL: z.string().default("7d"),
-  MAILER: z.enum(["console"]).default("console"),
-  MAIL_FROM: z.string().default("Postbox <no-reply@example.com>"),
+  /** console: print emails (and show them in the dev inbox). resend / smtp: really send them. */
+  MAILER: z.enum(["console", "resend", "smtp"]).default("console"),
+  MAIL_FROM: z.string().default("Postbox <onboarding@resend.dev>"),
+  RESEND_API_KEY: z.string().optional(),
+  /** e.g. smtps://user:app-password@smtp.gmail.com:465 */
+  SMTP_URL: z.string().optional(),
   APP_URL: z.url().default("http://localhost:5173"),
   /** A Postgres connection string. When unset, data lives in PGLITE_DIR instead. */
   DATABASE_URL: z.string().optional(),
@@ -25,10 +29,19 @@ const EnvSchema = z.object({
     .transform((v) => (v === undefined ? undefined : v === "true")),
 });
 
+const Checked = EnvSchema.superRefine((env, ctx) => {
+  if (env.MAILER === "resend" && !env.RESEND_API_KEY) {
+    ctx.addIssue({ code: "custom", path: ["RESEND_API_KEY"], message: "is required when MAILER=resend" });
+  }
+  if (env.MAILER === "smtp" && !env.SMTP_URL) {
+    ctx.addIssue({ code: "custom", path: ["SMTP_URL"], message: "is required when MAILER=smtp" });
+  }
+});
+
 export type Config = z.infer<typeof EnvSchema>;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const parsed = EnvSchema.safeParse(env);
+  const parsed = Checked.safeParse(env);
   if (!parsed.success) {
     const problems = parsed.error.issues.map((i) => `  ${i.path.join(".")}: ${i.message}`).join("\n");
     throw new Error(`Invalid environment configuration:\n${problems}`);

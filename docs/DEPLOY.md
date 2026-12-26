@@ -10,7 +10,7 @@ Postbox runs as one Node web service: the API serves the built React app and the
 2. Copy the connection string. It looks like `postgres://user:password@ep-xxx.region.aws.neon.tech/neondb?sslmode=require`.
 3. Keep it for the `DATABASE_URL` setting below. Postbox creates its tables on first start.
 
-Day 3 adds real email; until then `DEMO_OUTBOX=true` shows sign-in codes inside the app.
+For email, either set up real sending (see [EMAIL.md](EMAIL.md)) and set `MAILER`, `MAIL_FROM` and `RESEND_API_KEY` or `SMTP_URL` on Render, or keep `DEMO_OUTBOX=true` so sign-in codes show inside the app for a demo.
 
 ## 2. Render (recommended)
 

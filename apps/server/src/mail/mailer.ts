@@ -4,9 +4,11 @@ export interface MailMessage {
   to: string;
   subject: string;
   text: string;
+  /** Optional HTML version; providers fall back to text when absent. */
+  html?: string;
 }
 
-/** Anything that can deliver an email. Real providers plug in here (day 3). */
+/** Anything that can deliver an email. Throws if the email could not be handed off. */
 export interface Mailer {
   send(message: MailMessage): Promise<void>;
 }
@@ -24,7 +26,7 @@ export class ConsoleMailer implements Mailer {
   ) {}
 
   async send(message: MailMessage) {
-    const entry: OutboxEntry = { ...message, sentAt: new Date().toISOString() };
+    const entry: OutboxEntry = { to: message.to, subject: message.subject, text: message.text, sentAt: new Date().toISOString() };
     this.outbox.unshift(entry);
     this.outbox.length = Math.min(this.outbox.length, this.keep);
     this.log(`[mail] to=${message.to} subject="${message.subject}"\n${message.text}`);

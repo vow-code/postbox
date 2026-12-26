@@ -7,6 +7,7 @@ const config = loadConfig();
 const database = await openDatabase({ databaseUrl: config.DATABASE_URL || undefined, pgliteDir: config.PGLITE_DIR });
 const { app } = await buildApp({ config, store: new PostgresStore(database.db) });
 app.log.info(`database: ${database.kind}`);
+app.log.info(`email: ${config.MAILER}${config.MAILER === "console" ? " (printed here and shown in the dev inbox, not sent)" : ""}`);
 
 try {
   await app.listen({ port: config.PORT, host: config.HOST });

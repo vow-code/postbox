@@ -7,6 +7,7 @@ import { createTokenService } from "./auth/tokens.js";
 import type { Config } from "./config.js";
 import type { AppContext } from "./context.js";
 import { HttpError } from "./errors.js";
+import { createMailer } from "./mail/index.js";
 import { ConsoleMailer, type Mailer } from "./mail/mailer.js";
 import { Hub } from "./realtime/hub.js";
 import { authRoutes } from "./routes/auth.js";
@@ -25,8 +26,10 @@ export interface BuildOptions {
 }
 
 export async function buildApp({ config, store = new MemoryStore(), mailer, logger = true }: BuildOptions) {
-  const app = Fastify({ logger });
-  const outbox = mailer ?? new ConsoleMailer((line) => app.log.info(line));
+  // Behind a host's proxy (Render, Railway) the client IP arrives in X-Forwarded-For.
+  const app = Fastify({ logger, trustProxy: config.NODE_ENV === "production" });
+  const outbox = mailer ?? createMailer(config, (line) => app.log.info(line));
+  const logError = (msg: string, err?: unknown) => app.log.error({ err }, msg);
   const tokens = createTokenService(config.JWT_SECRET, config.SESSION_TTL);
   const hub = new Hub();
 
@@ -35,8 +38,8 @@ export async function buildApp({ config, store = new MemoryStore(), mailer, logg
     mailer: outbox,
     tokens,
     hub,
-    auth: new AuthService(store, outbox, tokens, config.APP_URL),
-    chats: new ChatService(store, hub),
+    auth: new AuthService(store, outbox, tokens, config.APP_URL, logError),
+    chats: new ChatService(store, hub, { mailer: outbox, appUrl: config.APP_URL, log: logError }),
     async requireUser(req) {
       const header = req.headers.authorization;
       const token = header?.startsWith("Bearer ") ? header.slice(7) : undefined;

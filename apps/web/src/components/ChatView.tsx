@@ -11,7 +11,11 @@ export function ChatView({ chat, me, messages }: { chat: ChatDto; me: UserDto; m
   const names = new Map(chat.members.map((m) => [m.id, m.displayName]));
   const invited = chat.members.filter((m) => !m.joined);
 
-  useEffect(() => bottom.current?.scrollIntoView({ block: "end" }), [messages.length, chat.id]);
+  // Braces matter: newer browsers return a Promise from scrollIntoView, and an
+  // effect that returns anything but a cleanup function crashes React.
+  useEffect(() => {
+    bottom.current?.scrollIntoView({ block: "end" });
+  }, [messages.length, chat.id]);
 
   async function send(e: FormEvent) {
     e.preventDefault();

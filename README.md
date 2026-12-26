@@ -14,7 +14,7 @@ Phone numbers are personal. Sharing one to join a group chat with a club, a clas
 - Real-time delivery over websockets to every open tab or device, with automatic reconnect.
 - Message history with cursor pagination.
 - A responsive React web app, and a dev inbox panel that shows "sent" emails so you can demo several users without real inboxes.
-- 16 tests covering auth, chats, permissions and realtime fan-out.
+- 17 tests covering auth, chats, permissions, realtime fan-out, and the web app opening a chat against the real API.
 
 ## Architecture
 
@@ -46,18 +46,40 @@ Design choices worth knowing:
 
 Requirements: Node.js 22 or newer.
 
-```bash
-npm install
-cp .env.example .env      # then set JWT_SECRET to a long random string
-npm run dev               # API on :3000, web app on :5173
-```
+1. Install dependencies:
 
-Open http://localhost:5173, enter any email, and read the code from the yellow dev inbox under the form (or the server log). Open a private window to sign in as a second person and chat between the two.
+   ```bash
+   npm install
+   ```
+
+2. Create your `.env` file from the example. **The server won't start without it**, and the web app then shows `ECONNREFUSED` proxy errors because nothing is listening on port 3000.
+
+   ```bash
+   cp .env.example .env          # Windows PowerShell: Copy-Item .env.example .env
+   ```
+
+   Open `.env` and set `JWT_SECRET` to any random string of 16 characters or more. This prints one for you:
+
+   ```bash
+   node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
+   ```
+
+3. Start the API and the web app together:
+
+   ```bash
+   npm run dev                   # API on :3000, web app on :5173
+   ```
+
+   Both should log that they're running. If you only see the web app, check the `[server]` lines for a configuration error.
+
+4. Open http://localhost:5173, enter any email, and read the code from the yellow dev inbox under the form (or the server log). To chat as a second person, open a private window (or another browser) and sign in with a different email. Two tabs in the same window share one sign-in.
+
+Data is kept in memory until day 2, so restarting the server signs everyone out and clears chats.
 
 Other commands:
 
 ```bash
-npm test            # server test suite (Vitest)
+npm test            # server and web test suites (Vitest)
 npm run typecheck   # TypeScript across all packages
 npm run build       # builds the web app and bundles the server
 npm start           # runs the production build; the API also serves the web app

@@ -71,3 +71,22 @@ describe("two people chatting", () => {
     expect(screen.getByPlaceholderText("Type a message")).toBeTruthy();
   });
 });
+
+describe("error boundary", () => {
+  it("shows the error instead of a blank page", async () => {
+    const { ErrorBoundary } = await import("./components/ErrorBoundary");
+    const Boom = () => {
+      throw new Error("kaboom");
+    };
+    const quiet = console.error;
+    console.error = () => {};
+    render(
+      <ErrorBoundary title="This chat couldn't be shown">
+        <Boom />
+      </ErrorBoundary>,
+    );
+    console.error = quiet;
+    expect(screen.getByRole("alert").textContent).toContain("Error: kaboom");
+    expect(screen.getByText("This chat couldn't be shown")).toBeTruthy();
+  });
+});

@@ -2,6 +2,7 @@ import type { AuthResponse, ChatDto, MessageDto, ServerEvent, UserDto } from "@p
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, api, connectRealtime, session } from "./api";
 import { ChatView } from "./components/ChatView";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { NewChat } from "./components/NewChat";
 import { SignIn } from "./components/SignIn";
 
@@ -96,6 +97,7 @@ function Messenger({ me, onSignOut }: { me: UserDto; onSignOut: () => void }) {
             <div className="muted small">
               <span className={`dot ${online ? "on" : ""}`} /> {me.email}
             </div>
+            <div className="muted tiny">build {__APP_BUILD__}</div>
           </div>
           <button className="link" onClick={onSignOut}>
             Sign out
@@ -130,7 +132,9 @@ function Messenger({ me, onSignOut }: { me: UserDto; onSignOut: () => void }) {
             }}
           />
         ) : active ? (
-          <ChatView chat={active} me={me} messages={messages[active.id] ?? []} />
+          <ErrorBoundary title="This chat couldn't be shown" resetKey={active.id}>
+            <ChatView chat={active} me={me} messages={messages[active.id] ?? []} />
+          </ErrorBoundary>
         ) : (
           <div className="center muted">Pick a chat or start a new one.</div>
         )}

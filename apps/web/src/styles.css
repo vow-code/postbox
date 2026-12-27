@@ -91,3 +91,4 @@ button.danger { background: #b91c1c; }
 .ticks.read { color: #0ea5e9; }
 
 .unread { background: #22c55e; color: white; border-radius: 999px; font-size: 0.72rem; min-width: 1.3rem; padding: 0.05rem 0.4rem; text-align: center; }
+.typing { color: var(--brand); font-style: italic; }

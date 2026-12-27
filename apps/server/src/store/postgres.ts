@@ -53,6 +53,15 @@ export class PostgresStore implements Store {
     return row ?? null;
   }
 
+  async setLastSeen(userId: string, at: Date) {
+    await this.db.update(users).set({ lastSeenAt: at }).where(eq(users.id, userId));
+  }
+
+  async findUsersByIds(ids: string[]) {
+    if (!ids.length) return [];
+    return this.db.select().from(users).where(inArray(users.id, ids));
+  }
+
   async setUsername(userId: string, username: string) {
     try {
       const [row] = await this.db.update(users).set({ username }).where(eq(users.id, userId)).returning();

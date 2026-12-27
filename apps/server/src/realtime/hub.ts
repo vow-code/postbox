@@ -41,6 +41,10 @@ export class Hub {
     }
   }
 
+  connectionCount(userId: string) {
+    return this.sockets.get(userId)?.size ?? 0;
+  }
+
   isOnline(userId: string) {
     return this.sockets.has(userId);
   }

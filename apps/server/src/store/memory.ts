@@ -32,6 +32,7 @@ export class MemoryStore implements Store {
       username: null,
       displayName: email.split("@")[0] ?? email,
       joinedAt: null,
+      lastSeenAt: null,
       createdAt: new Date(),
     };
     this.users.set(user.id, user);
@@ -56,6 +57,18 @@ export class MemoryStore implements Store {
   async findUserByUsername(username: string) {
     for (const u of this.users.values()) if (u.username === username) return u;
     return null;
+  }
+
+  async setLastSeen(userId: string, at: Date) {
+    const user = this.users.get(userId);
+    if (user) user.lastSeenAt = at;
+  }
+
+  async findUsersByIds(ids: string[]) {
+    return ids.flatMap((id) => {
+      const user = this.users.get(id);
+      return user ? [user] : [];
+    });
   }
 
   async setUsername(userId: string, username: string) {

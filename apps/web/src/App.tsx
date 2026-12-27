@@ -1,6 +1,7 @@
-import type { AuthResponse, ChatDto, MessageDto, ServerEvent, UserDto } from "@postbox/shared";
+import type { AuthResponse, ChatDto, MessageDto, PresenceDto, ServerEvent, UserDto } from "@postbox/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, api, connectRealtime } from "./api";
+import { ApiError, type Realtime, api, connectRealtime } from "./api";
+import { TYPING_TTL_MS, typingNow } from "./presence";
 import { type LocalMessage, mergeHistory, newClientId, pendingMessage, reconcile, setStatus, withRetry } from "./outbox";
 import { ChatView } from "./components/ChatView";
 import { ErrorBoundary } from "./components/ErrorBoundary";
@@ -51,6 +52,10 @@ function Messenger({
   const [composing, setComposing] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [online, setOnline] = useState(false);
+  const [presence, setPresence] = useState<Record<string, PresenceDto>>({});
+  // chatId -> userId -> time the "typing…" hint expires
+  const [typing, setTyping] = useState<Record<string, Record<string, number>>>({});
+  const realtime = useRef<Realtime | null>(null);
 
   // Values the realtime handlers read without re-subscribing.
   const activeRef = useRef<string | null>(null);
@@ -83,8 +88,37 @@ function Messenger({
       })
       .catch((e) => e instanceof ApiError && e.status === 401 && onSignedOut());
 
+    const loadPresence = () =>
+      api
+        .presence()
+        .then((list) => setPresence(Object.fromEntries(list.map((p) => [p.userId, p]))))
+        .catch(() => {});
+
+    const stopTyping = (chatId: string, userId: string) =>
+      setTyping((all) => {
+        if (!all[chatId]?.[userId]) return all;
+        const { [userId]: _, ...rest } = all[chatId]!;
+        return { ...all, [chatId]: rest };
+      });
+
     const onEvent = (e: ServerEvent) => {
-      if (e.type === "chat.created") upsertChat(e.chat);
+      if (e.type === "chat.created") {
+        upsertChat(e.chat);
+        void loadPresence(); // new people to know about
+      }
+      if (e.type === "presence.updated") setPresence((all) => ({ ...all, [e.presence.userId]: e.presence }));
+      if (e.type === "typing") {
+        const until = Date.now() + TYPING_TTL_MS;
+        setTyping((all) => ({ ...all, [e.chatId]: { ...all[e.chatId], [e.userId]: until } }));
+        setTimeout(() => {
+          setTyping((all) => {
+            const at = all[e.chatId]?.[e.userId];
+            if (!at || at > Date.now()) return all; // refreshed since
+            const { [e.userId]: _, ...rest } = all[e.chatId]!;
+            return { ...all, [e.chatId]: rest };
+          });
+        }, TYPING_TTL_MS + 50);
+      }
       if (e.type === "user.updated") {
         const u = e.user;
         if (u.id === me.id) onMeChanged(u);
@@ -107,8 +141,14 @@ function Messenger({
           ),
         );
       }
-      if (e.type === "message.created") applyMessage(e.message);
-      if (e.type === "hello" && wasOffline) void catchUp();
+      if (e.type === "message.created") {
+        stopTyping(e.message.chatId, e.message.senderId); // their message arrived
+        applyMessage(e.message);
+      }
+      if (e.type === "hello") {
+        void loadPresence(); // anything could have changed while we were away
+        if (wasOffline) void catchUp();
+      }
     };
 
     /** One new message, from the socket or from catch-up after being offline. */
@@ -162,7 +202,7 @@ function Messenger({
       }
     };
 
-    return connectRealtime(
+    const rt = connectRealtime(
       onEvent,
       (isOnline) => {
         if (!isOnline) wasOffline = true;
@@ -170,6 +210,11 @@ function Messenger({
       },
       onSignedOut,
     );
+    realtime.current = rt;
+    return () => {
+      realtime.current = null;
+      rt.close();
+    };
   }, [me.id, onMeChanged, onSignedOut, upsertChat]);
 
   // Load history when a chat is opened for the first time.
@@ -266,7 +311,11 @@ function Messenger({
                   <strong>{c.title}</strong>
                   {c.unreadCount > 0 && <span className="unread">{c.unreadCount}</span>}
                 </span>
-                <span className="muted small">{c.lastMessage?.body ?? (c.kind === "group" ? "Group created" : "New chat")}</span>
+                {typingNow(typing[c.id]).length > 0 ? (
+                  <span className="small typing">typing…</span>
+                ) : (
+                  <span className="muted small">{c.lastMessage?.body ?? (c.kind === "group" ? "Group created" : "New chat")}</span>
+                )}
               </button>
             </li>
           ))}
@@ -290,6 +339,9 @@ function Messenger({
               chat={active}
               me={me}
               messages={messages[active.id] ?? []}
+              presence={presence}
+              typing={typingNow(typing[active.id])}
+              onTyping={() => realtime.current?.send({ type: "typing", chatId: active.id })}
               onSend={(body) => void sendMessage(active.id, body)}
               onRetry={(m) => void sendMessage(active.id, m.body, m.clientId!)}
             />

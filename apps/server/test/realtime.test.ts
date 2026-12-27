@@ -1,41 +1,17 @@
 import type { AddressInfo } from "node:net";
-import type { ServerEvent } from "@postbox/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { bearer, makeApp, signIn, storeKinds } from "./helpers.js";
+import { closeSockets, connect } from "./socket.js";
 
 let t: Awaited<ReturnType<typeof makeApp>>;
 const sockets: WebSocket[] = [];
 afterEach(async () => {
+  closeSockets();
   sockets.forEach((s) => s.close());
   sockets.length = 0;
   await t?.app.close();
 });
-
-/** Opens a socket and collects events; `next(type)` waits for the next one of that type. */
-function connect(port: number, token: string) {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { cookie: `postbox_session=${token}` } });
-  sockets.push(ws);
-  const events: ServerEvent[] = [];
-  const waiters: Array<() => void> = [];
-  ws.on("message", (data) => {
-    events.push(JSON.parse(String(data)));
-    waiters.splice(0).forEach((w) => w());
-  });
-  const next = <K extends ServerEvent["type"]>(type: K) =>
-    new Promise<Extract<ServerEvent, { type: K }>>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error(`timed out waiting for ${type}`)), 2000);
-      const check = () => {
-        const i = events.findIndex((e) => e.type === type);
-        if (i >= 0) {
-          clearTimeout(timer);
-          resolve(events.splice(i, 1)[0] as Extract<ServerEvent, { type: K }>);
-        } else waiters.push(check);
-      };
-      check();
-    });
-  return { ws, next };
-}
 
 describe.each(storeKinds)("realtime delivery (%s store)", (kind) => {
   it("pushes new chats and messages to every member's open sockets", async () => {

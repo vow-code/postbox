@@ -2,6 +2,8 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import type { SessionService } from "./auth/sessions.js";
 import type { Mailer } from "./mail/mailer.js";
 import type { Hub } from "./realtime/hub.js";
+import type { PresenceService } from "./realtime/presence.js";
+import type { TypingRelay } from "./realtime/typing.js";
 import type { AuthService } from "./services/auth.js";
 import type { ChatService } from "./services/chats.js";
 import type { Session, Store, User } from "./store/types.js";
@@ -19,6 +21,8 @@ export interface AppContext {
   mailer: Mailer;
   sessions: SessionService;
   hub: Hub;
+  presence: PresenceService;
+  typing: TypingRelay;
   auth: AuthService;
   chats: ChatService;
   /** Resolves the session from the cookie (or a Bearer header for API clients). */

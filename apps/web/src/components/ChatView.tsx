@@ -1,7 +1,8 @@
-import type { ChatDto, UserDto } from "@postbox/shared";
+import type { ChatDto, PresenceDto, UserDto } from "@postbox/shared";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { handleOf } from "../handle";
 import type { LocalMessage } from "../outbox";
+import { TYPING_EVERY_MS, describePresence, typingLabel } from "../presence";
 
 const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
@@ -9,16 +10,30 @@ export function ChatView({
   chat,
   me,
   messages,
+  presence = {},
+  typing = [],
   onSend,
   onRetry,
+  onTyping = () => {},
 }: {
   chat: ChatDto;
   me: UserDto;
   messages: LocalMessage[];
+  presence?: Record<string, PresenceDto>;
+  /** Ids of the members typing right now. */
+  typing?: string[];
   onSend: (body: string) => void;
   onRetry: (message: LocalMessage) => void;
+  onTyping?: () => void;
 }) {
   const [draft, setDraft] = useState("");
+  const lastTypingSent = useRef(0);
+  // Re-render each minute so "last seen 5 min ago" stays true.
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => tick((n) => n + 1), 60_000);
+    return () => clearInterval(id);
+  }, []);
   const bottom = useRef<HTMLDivElement>(null);
   const names = new Map(chat.members.map((m) => [m.id, m.displayName]));
   const others = chat.receipts.filter((r) => r.userId !== me.id);
@@ -33,6 +48,24 @@ export function ChatView({
     return { mark: "✓", cls: "", label: label ?? "Sent" };
   }
   const invited = chat.members.filter((m) => !m.joined);
+  const other = chat.kind === "direct" ? chat.members.find((m) => m.id !== me.id) : undefined;
+  const typingNames = typing.filter((id) => id !== me.id).map((id) => names.get(id) ?? "Someone");
+  const status =
+    chat.kind === "direct"
+      ? typingNames.length
+        ? "typing…"
+        : other && describePresence(presence[other.id])
+      : typingLabel(typingNames);
+
+  function edit(value: string) {
+    setDraft(value);
+    // Tell the others at most every couple of seconds while the draft has text.
+    const now = Date.now();
+    if (value.trim() && now - lastTypingSent.current > TYPING_EVERY_MS) {
+      lastTypingSent.current = now;
+      onTyping();
+    }
+  }
 
   // Braces matter: newer browsers return a Promise from scrollIntoView, and an
   // effect that returns anything but a cleanup function crashes React.
@@ -45,6 +78,7 @@ export function ChatView({
     const body = draft.trim();
     if (!body) return;
     setDraft("");
+    lastTypingSent.current = 0;
     onSend(body); // shows at once; delivery state appears on the bubble
   }
 
@@ -52,7 +86,14 @@ export function ChatView({
     <section className="chat">
       <header>
         <h2>{chat.title}</h2>
-        <div className="muted small">{chat.members.map(handleOf).join(", ")}</div>
+        {status ? (
+          <div className={`small ${typingNames.length ? "typing" : "muted"}`} aria-live="polite">
+            {status}
+          </div>
+        ) : null}
+        {chat.kind === "group" || !status ? (
+          <div className="muted small">{chat.members.map(handleOf).join(", ")}</div>
+        ) : null}
         {invited.length > 0 && (
           <div className="muted small">Not joined yet: {invited.map(handleOf).join(", ")}</div>
         )}
@@ -91,7 +132,7 @@ export function ChatView({
         <div ref={bottom} />
       </div>
       <form className="composer" onSubmit={send}>
-        <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Type a message" maxLength={4000} />
+        <input value={draft} onChange={(e) => edit(e.target.value)} placeholder="Type a message" maxLength={4000} />
         <button disabled={!draft.trim()}>Send</button>
       </form>
     </section>

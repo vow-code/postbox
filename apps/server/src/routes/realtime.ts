@@ -1,10 +1,15 @@
+import { ClientEvent } from "@postbox/shared";
 import type { FastifyInstance } from "fastify";
 import type { AppContext } from "../context.js";
+
+/** Largest client frame we bother parsing; real ones are under 100 bytes. */
+const MAX_FRAME = 1024;
 
 /**
  * GET /ws  Upgrades to a websocket that pushes ServerEvents. The browser sends
  * the session cookie with the upgrade, so no token goes in the URL (where it
- * could end up in logs). Sending stays on plain HTTP; the socket only delivers.
+ * could end up in logs). Messages are sent over plain HTTP; the socket carries
+ * events down and short-lived signals (typing) up.
  */
 export async function realtimeRoutes(app: FastifyInstance, ctx: AppContext) {
   app.get("/ws", { websocket: true }, async (socket, req) => {
@@ -13,8 +18,27 @@ export async function realtimeRoutes(app: FastifyInstance, ctx: AppContext) {
       socket.close(4401, "unauthorized");
       return;
     }
-    ctx.hub.add(auth.user.id, socket, auth.session.id);
-    socket.on("close", () => ctx.hub.remove(auth.user.id, socket));
-    socket.send(JSON.stringify({ type: "hello", userId: auth.user.id }));
+    const userId = auth.user.id;
+    ctx.hub.add(userId, socket, auth.session.id);
+    ctx.presence.connected(userId);
+    socket.on("close", () => {
+      ctx.hub.remove(userId, socket);
+      ctx.presence.disconnected(userId);
+    });
+    socket.on("message", (data: Buffer, isBinary: boolean) => {
+      if (isBinary || data.length > MAX_FRAME) return;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(data.toString("utf8"));
+      } catch {
+        return; // ignore garbage rather than drop the connection
+      }
+      const event = ClientEvent.safeParse(parsed);
+      if (!event.success) return;
+      if (event.data.type === "typing") {
+        void ctx.typing.typing(userId, event.data.chatId).catch((err) => req.log.error({ err }, "typing relay failed"));
+      }
+    });
+    socket.send(JSON.stringify({ type: "hello", userId }));
   });
 }

@@ -2,7 +2,9 @@ import type {
   AuthResponse,
   ChatDto,
   MessageDto,
+  ClientEvent,
   OutboxEntry,
+  PresenceDto,
   ReceiptDto,
   ServerEvent,
   SessionDto,
@@ -56,6 +58,7 @@ export const api = {
   sync: (since?: string) => call<SyncResponse>("GET", `/api/sync${since ? `?since=${encodeURIComponent(since)}` : ""}`),
   receipts: (chatId: string, upTo: { deliveredUpTo?: string; readUpTo?: string }) =>
     call<ReceiptDto>("POST", `/api/chats/${chatId}/receipts`, upTo),
+  presence: () => call<PresenceDto[]>("GET", "/api/presence"),
   outbox: () => call<OutboxEntry[]>("GET", "/api/dev/outbox"),
 };
 
@@ -94,8 +97,16 @@ export function connectRealtime(
     };
   };
   open();
-  return () => {
-    stopped = true;
-    ws?.close();
+  return {
+    /** Best effort: dropped silently while disconnected (typing is only a hint). */
+    send(event: ClientEvent) {
+      if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(event));
+    },
+    close() {
+      stopped = true;
+      ws?.close();
+    },
   };
 }
+
+export type Realtime = ReturnType<typeof connectRealtime>;

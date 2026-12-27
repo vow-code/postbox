@@ -100,6 +100,15 @@ export const SyncQuery = z.object({
 });
 export type SyncQuery = z.infer<typeof SyncQuery>;
 
+/**
+ * What a browser may send over the websocket. Messages still go over HTTP
+ * (they need a response); the socket only carries short-lived signals.
+ */
+export const ClientEvent = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("typing"), chatId: z.string().min(1).max(64) }),
+]);
+export type ClientEvent = z.infer<typeof ClientEvent>;
+
 /** Everything that happened in your chats after `since`, oldest first. */
 export interface SyncResponse {
   messages: MessageDto[];
@@ -146,6 +155,14 @@ export interface ReceiptDto {
   readUpTo: string | null;
 }
 
+/** Whether someone you share a chat with has Postbox open, and when they last did. */
+export interface PresenceDto {
+  userId: string;
+  online: boolean;
+  /** When their last open tab closed; null if never seen, or while online. */
+  lastSeenAt: string | null;
+}
+
 export interface ChatDto {
   id: string;
   kind: "direct" | "group";
@@ -188,7 +205,11 @@ export type ServerEvent =
   /** A member's delivery or read marker moved forward. */
   | { type: "receipt.updated"; chatId: string; receipt: ReceiptDto }
   /** Someone you share a chat with changed their profile (or you did, on another device). */
-  | { type: "user.updated"; user: UserDto };
+  | { type: "user.updated"; user: UserDto }
+  /** A contact came online or went offline. */
+  | { type: "presence.updated"; presence: PresenceDto }
+  /** Someone is typing in a chat. Not stored; it expires on the client after a few seconds. */
+  | { type: "typing"; chatId: string; userId: string };
 
 /** Dev-only: emails the console mailer "sent", so a demo needs no inbox. */
 export interface OutboxEntry {

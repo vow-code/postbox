@@ -13,6 +13,7 @@ export const users = pgTable("users", {
   username: text("username").unique(),
   displayName: text("display_name").notNull(),
   joinedAt: timestamp("joined_at", { withTimezone: true }),
+  lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

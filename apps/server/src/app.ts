@@ -11,6 +11,8 @@ import { HttpError } from "./errors.js";
 import { createMailer } from "./mail/index.js";
 import { ConsoleMailer, type Mailer } from "./mail/mailer.js";
 import { Hub } from "./realtime/hub.js";
+import { PresenceService } from "./realtime/presence.js";
+import { TypingRelay } from "./realtime/typing.js";
 import { authRoutes } from "./routes/auth.js";
 import { chatRoutes } from "./routes/chats.js";
 import { meRoutes } from "./routes/me.js";
@@ -26,15 +28,25 @@ export interface BuildOptions {
   store?: Store;
   mailer?: Mailer;
   logger?: FastifyServerOptions["logger"];
+  /** How long someone stays "online" after their last connection drops (tests use 0). */
+  presenceGraceMs?: number;
 }
 
-export async function buildApp({ config, store = new MemoryStore(), mailer, logger = true }: BuildOptions) {
+export async function buildApp({
+  config,
+  store = new MemoryStore(),
+  mailer,
+  logger = true,
+  presenceGraceMs = 5000,
+}: BuildOptions) {
   // Behind a host's proxy (Render, Railway) the client IP arrives in X-Forwarded-For.
   const app = Fastify({ logger, trustProxy: config.NODE_ENV === "production" });
   const outbox = mailer ?? createMailer(config, (line) => app.log.info(line));
   const logError = (msg: string, err?: unknown) => app.log.error({ err }, msg);
   const sessions = new SessionService(store, config.JWT_SECRET, config.SESSION_TTL);
   const hub = new Hub();
+  const presence = new PresenceService(store, hub, presenceGraceMs, logError);
+  app.addHook("onClose", async () => presence.close());
   const secureCookies = config.NODE_ENV === "production";
   const appOrigin = new URL(config.APP_URL).host;
 
@@ -67,6 +79,8 @@ export async function buildApp({ config, store = new MemoryStore(), mailer, logg
     mailer: outbox,
     sessions,
     hub,
+    presence,
+    typing: new TypingRelay(store, hub),
     auth: new AuthService(store, outbox, sessions, config.APP_URL, logError),
     chats: new ChatService(store, hub, { mailer: outbox, appUrl: config.APP_URL, log: logError }),
     authenticate,

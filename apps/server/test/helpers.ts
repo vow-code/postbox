@@ -27,11 +27,11 @@ async function makeStore(kind: StoreKind): Promise<{ store: Store; close: () => 
   return { store: new PostgresStore(handle.db), close: handle.close };
 }
 
-export async function makeApp(kind: StoreKind = "memory") {
+export async function makeApp(kind: StoreKind = "memory", { presenceGraceMs = 0 }: { presenceGraceMs?: number } = {}) {
   const mailer = new ConsoleMailer(() => {});
   const config = loadConfig({ NODE_ENV: "test", JWT_SECRET: "test-secret-at-least-16-chars" });
   const { store, close } = await makeStore(kind);
-  const { app, ctx } = await buildApp({ config, mailer, store, logger: false });
+  const { app, ctx } = await buildApp({ config, mailer, store, logger: false, presenceGraceMs });
   app.addHook("onClose", close);
   return { app, ctx, mailer };
 }

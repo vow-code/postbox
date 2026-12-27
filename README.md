@@ -4,7 +4,7 @@
 
 Phone numbers are personal. Sharing one to join a group chat with a club, a class or people you just met shouldn't be the price of talking. In Postbox you sign in with a code sent to your email, pick an @username, and start chats by @username. To bring in someone new, type their email: they get an invite, and the chat is waiting for them the first time they sign in.
 
-> Status: **day 9 of a 30 day build**, pushed daily. See [the roadmap](docs/ROADMAP.md).
+> Status: **day 10 of a 30 day build**, pushed daily. See [the roadmap](docs/ROADMAP.md).
 
 ## What works today
 
@@ -19,10 +19,11 @@ Phone numbers are personal. Sharing one to join a group chat with a club, a clas
 - No duplicate messages (day 7): each message carries a client-made id, so retries after a dropped connection are saved and delivered once. Messages appear instantly as "sending…", then show ✓, or offer "tap to retry" if they couldn't be sent.
 - Read receipts (day 8): ✓ saved, ✓✓ delivered to every member's device, blue ✓✓ read by everyone, updating live. Hover to see who read it in a group.
 - Offline catch-up (day 9): when the connection drops and comes back, the app fetches every message it missed since the newest one it saw, page by page, so nothing is lost. Unread counts show as badges and in the tab title.
+- Typing and presence (day 10): "typing…" in the chat and the chat list, and "online" or "last seen 5 min ago" for the other person. Presence waits a few seconds before saying someone left, so a page reload or a switch from Wi-Fi to mobile data doesn't flash "offline". Only people you share a chat with can see it.
 - Message history with cursor pagination.
 - Postgres storage (day 2) with versioned SQL migrations that run on startup. Locally it uses PGlite, a real Postgres engine built into the app, so there's nothing to install; in production it connects to any Postgres via `DATABASE_URL`.
 - A responsive React web app, and a dev inbox panel that shows "sent" emails so you can demo several users without real inboxes.
-- 99 tests locally and 133 in CI. The server's behaviour tests run against the in-memory store, PGlite, and in CI a real Postgres server, so the stores can't drift apart.
+- 114 tests locally and 154 in CI. The server's behaviour tests run against the in-memory store, PGlite, and in CI a real Postgres server, so the stores can't drift apart.
 
 ## Architecture
 
@@ -125,7 +126,8 @@ npm start           # runs the production build; the API also serves the web app
 | POST | `/api/chats/:id/messages` | `{ body, clientId? }` sends a message and pushes it to members. Repeating a `clientId` returns the original (200) instead of a duplicate. |
 | POST | `/api/chats/:id/receipts` | `{ deliveredUpTo?, readUpTo? }` moves your markers forward (never back); members get `receipt.updated`. |
 | GET | `/api/sync` | `?since=<messageId>&limit=200` messages in all your chats after `since`, oldest first, with `hasMore` for paging. |
-| GET | `/ws` | Websocket, authenticated by the session cookie. Events: `hello`, `chat.created`, `message.created`, `receipt.updated`, `user.updated`. |
+| GET | `/api/presence` | Online / last seen for everyone you share a chat with. |
+| GET | `/ws` | Websocket, authenticated by the session cookie. Server events: `hello`, `chat.created`, `message.created`, `receipt.updated`, `user.updated`, `presence.updated`, `typing`. The client may send `{ type: "typing", chatId }`; anything else is ignored. |
 | GET | `/api/health` | Liveness check. |
 
 Browsers authenticate with the `postbox_session` cookie. Other clients can send the same token as `Authorization: Bearer <token>`.

@@ -6,7 +6,7 @@ services:
     # --include=dev: NODE_ENV=production would otherwise skip the build tools.
     buildCommand: npm ci --include=dev && npm run build
     startCommand: npm start
-    healthCheckPath: /api/health
+    healthCheckPath: /api/ready
     envVars:
       - key: NODE_ENV
         value: production

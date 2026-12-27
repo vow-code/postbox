@@ -42,7 +42,7 @@ Postbox runs as one Node web service: the API serves the built React app and the
 
    You don't need `APP_URL` or `PORT`; Render provides them.
 
-5. Under **Advanced**, set **Health Check Path** to `/api/health`.
+5. Under **Advanced**, set **Health Check Path** to `/api/ready` (it also checks the database; `/api/health` only checks the process).
 6. Click **Create Web Service** and wait for the log to say `Your service is live`. The build takes 2 to 4 minutes.
 
 Every push to `main` now redeploys automatically.
@@ -66,6 +66,8 @@ The free service sleeps after about 15 minutes without visitors and takes up to 
 
 ```bash
 curl https://<your-service>.onrender.com/api/health   # {"ok":true}
+curl https://<your-service>.onrender.com/api/ready    # database too
+open https://<your-service>.onrender.com/status       # public status page
 ```
 
 The small "build" line under your email in the app shows which commit is live.

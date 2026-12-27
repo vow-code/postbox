@@ -18,6 +18,7 @@ export class MeteredProvider implements LlmProvider {
     private dailyLimit: number,
     private log: (msg: string) => void = () => {},
     private now: () => Date = () => new Date(),
+    private count: (outcome: "ok" | "error" | "over_budget") => void = () => {},
   ) {}
 
   get name() {
@@ -30,10 +31,20 @@ export class MeteredProvider implements LlmProvider {
       this.day = today;
       this.used = 0;
     }
-    if (this.used >= this.dailyLimit) throw new LlmBudgetExceeded("The AI features have hit today's limit on this server.");
+    if (this.used >= this.dailyLimit) {
+      this.count("over_budget");
+      throw new LlmBudgetExceeded("The AI features have hit today's limit on this server.");
+    }
     this.used++;
     const started = Date.now();
-    const result = await this.inner.complete(request);
+    let result: LlmResult;
+    try {
+      result = await this.inner.complete(request);
+    } catch (err) {
+      this.count("error");
+      throw err;
+    }
+    this.count("ok");
     this.totals.requests++;
     this.totals.inputTokens += result.inputTokens ?? 0;
     this.totals.outputTokens += result.outputTokens ?? 0;

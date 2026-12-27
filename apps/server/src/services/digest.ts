@@ -17,6 +17,7 @@ export interface DigestOptions {
   /** Builds a reply-by-email address for a chat, or nothing when replies are off (day 18). */
   replyAddress?: (userId: string, chatId: string) => string | undefined;
   log?: (msg: string, err?: unknown) => void;
+  onSent?: () => void;
 }
 
 /**
@@ -67,7 +68,10 @@ export class DigestService {
         const notBefore = new Date(now.getTime() - PERIOD[frequency]);
         if (user.lastDigestAt && user.lastDigestAt >= notBefore) continue;
         try {
-          if (await this.sendTo(user, frequency, now, notBefore)) sent++;
+          if (await this.sendTo(user, frequency, now, notBefore)) {
+            sent++;
+            this.opts.onSent?.();
+          }
         } catch (err) {
           this.opts.log?.(`digest for ${user.id} failed`, err);
         }

@@ -23,6 +23,8 @@ export class MemoryStore implements Store {
     return this.users.get(id) ?? null;
   }
 
+  async ping() {}
+
   async upsertUserByEmail(email: string) {
     const existing = await this.findUserByEmail(email);
     if (existing) return existing;

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import fastifyCookie from "@fastify/cookie";
@@ -12,6 +13,9 @@ import { createLlm } from "./ai/index.js";
 import { MeteredProvider } from "./ai/metered.js";
 import type { LlmProvider } from "./ai/provider.js";
 import { HttpError } from "./errors.js";
+import { isDatabaseUnavailable } from "./observability/errors.js";
+import { createMetrics } from "./observability/metrics.js";
+import { opsRoutes } from "./routes/ops.js";
 import { createMailer } from "./mail/index.js";
 import { ConsoleMailer, type Mailer } from "./mail/mailer.js";
 import { RedisBus } from "./realtime/bus.js";
@@ -59,7 +63,27 @@ export async function buildApp({
   redisUrl: redisOverride,
 }: BuildOptions) {
   // Behind a host's proxy (Render, Railway) the client IP arrives in X-Forwarded-For.
-  const app = Fastify({ logger, trustProxy: config.NODE_ENV === "production" });
+  const app = Fastify({
+    logger,
+    trustProxy: config.NODE_ENV === "production",
+    // Every log line for a request carries its id; a caller's X-Request-Id is reused
+    // (when it looks like an id), so one id follows a request through a load balancer.
+    requestIdLogLabel: "reqId",
+    genReqId: (req) => {
+      const given = req.headers["x-request-id"];
+      return typeof given === "string" && /^[\w.-]{8,64}$/.test(given) ? given : randomUUID();
+    },
+  });
+  const metrics = createMetrics();
+  app.addHook("onSend", async (req, reply) => {
+    reply.header("x-request-id", req.id);
+  });
+  app.addHook("onResponse", async (req, reply) => {
+    const route = req.routeOptions.url ?? "unmatched";
+    if (route === "/metrics") return;
+    metrics.httpRequests.inc({ method: req.method, route, status: reply.statusCode });
+    metrics.httpDuration.observe({ method: req.method, route }, reply.elapsedTime / 1000);
+  });
   const outbox = mailer ?? createMailer(config, (line) => app.log.info(line));
   const logError = (msg: string, err?: unknown) => app.log.error({ err }, msg);
   const sessions = new SessionService(store, config.JWT_SECRET, config.SESSION_TTL);
@@ -95,7 +119,11 @@ export async function buildApp({
     await bus?.close();
   });
   const chosen = llm === undefined ? createLlm(config) : llm;
-  const ai = chosen ? new MeteredProvider(chosen, config.AI_DAILY_LIMIT, (line) => app.log.info(line)) : null;
+  const ai = chosen
+    ? new MeteredProvider(chosen, config.AI_DAILY_LIMIT, (line) => app.log.info(line), undefined, (outcome) =>
+        metrics.aiRequests.inc({ outcome }),
+      )
+    : null;
   const secureCookies = config.NODE_ENV === "production";
   const appOrigin = new URL(config.APP_URL).host;
 
@@ -138,10 +166,12 @@ export async function buildApp({
       appUrl: config.APP_URL,
       awayMs: config.DIGEST_AWAY_MINUTES * 60_000,
       replyAddress: replies ? (userId, chatId) => replies.for(userId, chatId) : undefined,
+      onSent: () => metrics.digests.inc(),
       log: logError,
     }),
     signer,
     replies,
+    metrics,
     authenticate,
     async requireUser(req) {
       const auth = await authenticate(req);
@@ -172,13 +202,19 @@ export async function buildApp({
     if (status && status >= 400 && status < 500) {
       return reply.code(status).send({ error: (err as Error).message });
     }
+    if (isDatabaseUnavailable(err)) {
+      req.log.warn({ err }, "database unavailable");
+      return reply.code(503).header("retry-after", "5").send({ error: "Postbox can't reach its database right now. Try again in a moment.", requestId: req.id });
+    }
     req.log.error(err);
-    return reply.code(500).send({ error: "Something went wrong on our side." });
+    // The request id lets a user's bug report be matched to the log line.
+    return reply.code(500).send({ error: "Something went wrong on our side.", requestId: req.id });
   });
 
   await app.register(fastifyCookie);
   await app.register(fastifyWebsocket);
   app.get("/api/health", async () => ({ ok: true }));
+  await app.register(async (scope) => opsRoutes(scope, ctx, config, metrics));
   app.get("/api/features", async (): Promise<FeaturesDto> => ({ catchUp: ai?.name ?? null }));
   await app.register(async (scope) => authRoutes(scope, ctx));
   await app.register(async (scope) => meRoutes(scope, ctx));

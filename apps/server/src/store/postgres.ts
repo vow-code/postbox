@@ -17,6 +17,10 @@ export class PostgresStore implements Store {
     return row ?? null;
   }
 
+  async ping() {
+    await this.db.execute(sql`select 1`);
+  }
+
   async findUserById(id: string) {
     const [row] = await this.db.select().from(users).where(eq(users.id, id)).limit(1);
     return row ?? null;

@@ -49,6 +49,7 @@ export async function inboundRoutes(app: FastifyInstance, ctx: AppContext, repli
       body,
       email.messageId ? clientIdFor(email.messageId) : undefined,
     );
+    if (created) ctx.metrics.messages.inc();
     return reply.code(created ? 201 : 200).send({ ok: true, messageId: message.id });
   });
 }

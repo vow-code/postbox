@@ -20,10 +20,12 @@ export async function realtimeRoutes(app: FastifyInstance, ctx: AppContext) {
     }
     const userId = auth.user.id;
     ctx.hub.add(userId, socket, auth.session.id);
+    ctx.metrics.sockets.inc();
     // Presence updates are queued per socket so a quick open-then-close can't
     // run "disconnected" before "connected" has counted the connection.
     let presence = ctx.presence.connected(userId).catch((err) => req.log.error({ err }, "presence failed"));
     socket.on("close", () => {
+      ctx.metrics.sockets.dec();
       ctx.hub.remove(userId, socket);
       presence = presence.then(() => ctx.presence.disconnected(userId)).catch((err) => req.log.error({ err }, "presence failed"));
     });

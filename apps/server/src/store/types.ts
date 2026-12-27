@@ -61,6 +61,8 @@ export interface Receipt {
 }
 
 export interface Store {
+  /** Throws if the database can't be reached (readiness checks). */
+  ping(): Promise<void>;
   // users
   findUserByEmail(email: string): Promise<User | null>;
   findUserById(id: string): Promise<User | null>;

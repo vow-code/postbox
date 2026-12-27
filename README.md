@@ -4,7 +4,7 @@
 
 Phone numbers are personal. Sharing one to join a group chat with a club, a class or people you just met shouldn't be the price of talking. In Postbox you sign in with a code sent to your email, pick an @username, and start chats by @username. To bring in someone new, type their email: they get an invite, and the chat is waiting for them the first time they sign in.
 
-> Status: **day 18 of a 30 day build**, pushed daily. See [the roadmap](docs/ROADMAP.md).
+> Status: **day 19 of a 30 day build**, pushed daily. See [the roadmap](docs/ROADMAP.md).
 
 ## What works today
 
@@ -27,10 +27,11 @@ Phone numbers are personal. Sharing one to join a group chat with a club, a clas
 - Load tested (days 15 and 16): with k6, 5,000 people chatting at once, about 765 messages a second, deliver every message with a p95 of 11 ms, with no failures. The first runs found two load balancer problems and a database bottleneck; day 16 halved the database round trips per message, which took send p95 at that load from 458 ms to 10 ms. Numbers and method in [load/README.md](load/README.md).
 - Email digests (day 17): away for 30 minutes with unread messages? You get one email listing them by chat, at most hourly or daily (your choice under Profile), never about messages you've read or ones an earlier digest covered, and never while Postbox is open anywhere. Each email has a one-click unsubscribe link (signed, so nobody can turn off someone else's emails). With several servers, the database decides which one sends, so nobody gets two.
 - Reply by email (day 18): answer a digest from your mail app and the reply shows up in the chat. Each digest carries a signed, per-person, per-chat reply address; an inbound webhook checks the signature, that the sender is that person, and that they're still in the chat, then posts only the new text. Setup with a free Cloudflare Email Worker is in [docs/EMAIL.md](docs/EMAIL.md#reply-by-email).
+- Observability (day 19): every response carries an `X-Request-Id` that's also on every log line for that request (and in a 500's body, so a bug report can be matched to the logs). Prometheus metrics at `/metrics` (requests and latency by route, open sockets, messages, AI calls, digests, process stats), a public status page at `/status`, and a readiness check at `/api/ready`. When the database is unreachable, clients get a 503 with `Retry-After` instead of a 500.
 - Message history with cursor pagination.
 - Postgres storage (day 2) with versioned SQL migrations that run on startup. Locally it uses PGlite, a real Postgres engine built into the app, so there's nothing to install; in production it connects to any Postgres via `DATABASE_URL`.
 - A responsive React web app, and a dev inbox panel that shows "sent" emails so you can demo several users without real inboxes.
-- 164 tests locally and 226 in CI. The server's behaviour tests run against the in-memory store, PGlite, and in CI a real Postgres server, so the stores can't drift apart. CI also runs two server instances against a real Redis.
+- 170 tests locally and 232 in CI. The server's behaviour tests run against the in-memory store, PGlite, and in CI a real Postgres server, so the stores can't drift apart. CI also runs two server instances against a real Redis.
 
 ## Architecture
 
@@ -144,6 +145,9 @@ npm start           # runs the production build; the API also serves the web app
 | GET | `/api/presence` | Online / last seen for everyone you share a chat with. |
 | GET | `/ws` | Websocket, authenticated by the session cookie. Server events: `hello`, `chat.created`, `message.created`, `receipt.updated`, `user.updated`, `presence.updated`, `typing`. The client may send `{ type: "typing", chatId }`; anything else is ignored. |
 | GET | `/api/health` | Liveness check. |
+| GET | `/api/ready` | Readiness: also checks the database (503 when it's unreachable). |
+| GET | `/api/status`, `/status` | Status as JSON, and as a public page. |
+| GET | `/metrics` | Prometheus metrics. Needs `Authorization: Bearer $METRICS_TOKEN` when set; off in production without one. |
 
 Browsers authenticate with the `postbox_session` cookie. Other clients can send the same token as `Authorization: Bearer <token>`.
 

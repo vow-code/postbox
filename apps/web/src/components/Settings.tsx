@@ -1,9 +1,40 @@
 import type { SessionDto, UserDto } from "@postbox/shared";
 import { type FormEvent, useEffect, useState } from "react";
 import { api } from "../api";
-import { canInstall, currentSubscription, disableNotifications, enableNotifications, install, onInstallChange } from "../pwa";
+import { type Theme, getTheme, setTheme } from "../theme";
+import {
+  canInstall,
+  currentSubscription,
+  disableNotifications,
+  enableNotifications,
+  install,
+  onInstallChange,
+} from "../pwa";
 
-const when = (iso: string) => new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+const when = (iso: string) =>
+  new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+
+function ThemePicker() {
+  const [theme, setThemeState] = useState<Theme>(getTheme());
+  const choose = (t: Theme) => {
+    setTheme(t);
+    setThemeState(t);
+  };
+  return (
+    <div className="theme-picker" role="group" aria-label="Appearance">
+      {(["system", "light", "dark"] as const).map((t) => (
+        <button
+          key={t}
+          type="button"
+          aria-pressed={theme === t}
+          onClick={() => choose(t)}
+        >
+          {t === "system" ? "Automatic" : t === "light" ? "Light" : "Dark"}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 /** Notifications and installing the app, for the browser you're using now. */
 function DeviceSettings() {
@@ -33,7 +64,12 @@ function DeviceSettings() {
   return (
     <div className="device-settings">
       <label className="row small toggle">
-        <input type="checkbox" checked={notify === "on"} disabled={notify === "unknown"} onChange={() => void toggle()} />
+        <input
+          type="checkbox"
+          checked={notify === "on"}
+          disabled={notify === "unknown"}
+          onChange={() => void toggle()}
+        />
         Notify me about new messages when Postbox is closed
       </label>
       {note && <p className="error small">{note}</p>}
@@ -59,15 +95,24 @@ export function Settings({
 }) {
   const [name, setName] = useState(me.displayName);
   const [username, setUsername] = useState(me.username ?? "");
-  const [usernameMsg, setUsernameMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [usernameMsg, setUsernameMsg] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [devices, setDevices] = useState<SessionDto[] | null>(null);
   const [blocked, setBlocked] = useState<UserDto[] | null>(null);
 
   useEffect(() => {
-    void api.sessions().then(setDevices).catch(() => setDevices([]));
-    void api.blocked().then(setBlocked).catch(() => setBlocked([]));
+    void api
+      .sessions()
+      .then(setDevices)
+      .catch(() => setDevices([]));
+    void api
+      .blocked()
+      .then(setBlocked)
+      .catch(() => setBlocked([]));
   }, []);
 
   async function save(e: FormEvent) {
@@ -101,7 +146,7 @@ export function Settings({
   }
 
   return (
-    <section className="settings">
+    <section className="settings page">
       <header className="row spread">
         <h2>Your profile</h2>
         <button className="link" onClick={onClose}>
@@ -112,10 +157,21 @@ export function Settings({
       <form onSubmit={save}>
         <label htmlFor="display-name">Your name, as others see it</label>
         <div className="row">
-          <input id="display-name" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} />
-          <button disabled={!name.trim() || name.trim() === me.displayName}>Save</button>
+          <input
+            id="display-name"
+            value={name}
+            maxLength={40}
+            onChange={(e) => setName(e.target.value)}
+          />
+          <button disabled={!name.trim() || name.trim() === me.displayName}>
+            Save
+          </button>
         </div>
-        {saved && <p className="muted small">Saved. People you chat with see the new name right away.</p>}
+        {saved && (
+          <p className="muted small">
+            Saved. People you chat with see the new name right away.
+          </p>
+        )}
         {error && <p className="error">{error}</p>}
       </form>
 
@@ -128,20 +184,34 @@ export function Settings({
               id="settings-username"
               maxLength={20}
               value={username}
-              onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/^@/, ""))}
+              onChange={(e) =>
+                setUsername(e.target.value.toLowerCase().replace(/^@/, ""))
+              }
             />
           </div>
-          <button disabled={username.length < 3 || username === me.username}>Save</button>
+          <button disabled={username.length < 3 || username === me.username}>
+            Save
+          </button>
         </div>
-        {usernameMsg && <p className={usernameMsg.ok ? "muted small" : "error"}>{usernameMsg.text}</p>}
-        <p className="muted small">Your email ({me.email}) is private and only used to sign in.</p>
+        {usernameMsg && (
+          <p className={usernameMsg.ok ? "muted small" : "error"}>
+            {usernameMsg.text}
+          </p>
+        )}
+        <p className="muted small">
+          Your email ({me.email}) is private and only used to sign in.
+        </p>
       </form>
 
       <h3>This device</h3>
       <DeviceSettings />
+      <label>Appearance</label>
+      <ThemePicker />
 
       <h3>Email</h3>
-      <label htmlFor="settings-digest">Email me about unread messages while I'm away</label>
+      <label htmlFor="settings-digest">
+        Email me about unread messages while I'm away
+      </label>
       <select
         id="settings-digest"
         value={me.emailDigest ?? "hourly"}
@@ -154,14 +224,23 @@ export function Settings({
         <option value="daily">Once a day</option>
         <option value="off">Never</option>
       </select>
-      <p className="muted small">Only when you've been away for 30 minutes, and never about messages you've read.</p>
+      <p className="muted small">
+        Only when you've been away for 30 minutes, and never about messages
+        you've read.
+      </p>
 
       <h3>Privacy</h3>
-      <label htmlFor="settings-who">Who can start a chat with you or add you to a group</label>
+      <label htmlFor="settings-who">
+        Who can start a chat with you or add you to a group
+      </label>
       <select
         id="settings-who"
         value={me.whoCanMessage ?? "everyone"}
-        onChange={(e) => void api.setPrivacy(e.target.value as "everyone" | "contacts").then(onUpdated)}
+        onChange={(e) =>
+          void api
+            .setPrivacy(e.target.value as "everyone" | "contacts")
+            .then(onUpdated)
+        }
       >
         <option value="everyone">Anyone with your @username or email</option>
         <option value="contacts">Only people I already have a chat with</option>
@@ -177,11 +256,22 @@ export function Settings({
           {blocked.map((u) => (
             <li key={u.id} className="row spread">
               <span>
-                {u.displayName} <span className="muted small">{u.username ? `@${u.username}` : u.emailHint}</span>
+                {u.displayName}{" "}
+                <span className="muted small">
+                  {u.username ? `@${u.username}` : u.emailHint}
+                </span>
               </span>
               <button
                 className="link small"
-                onClick={() => void api.unblock(u.id).then(() => setBlocked((list) => (list ?? []).filter((x) => x.id !== u.id)))}
+                onClick={() =>
+                  void api
+                    .unblock(u.id)
+                    .then(() =>
+                      setBlocked((list) =>
+                        (list ?? []).filter((x) => x.id !== u.id),
+                      ),
+                    )
+                }
               >
                 Unblock
               </button>
@@ -199,7 +289,9 @@ export function Settings({
             <li key={d.id}>
               <strong>{d.device}</strong>
               {d.current && <span className="badge">this device</span>}
-              <div className="muted small">Last active {when(d.lastSeenAt)}</div>
+              <div className="muted small">
+                Last active {when(d.lastSeenAt)}
+              </div>
             </li>
           ))}
         </ul>
@@ -207,7 +299,9 @@ export function Settings({
       <button className="danger" onClick={signOutEverywhere}>
         Sign out everywhere
       </button>
-      <p className="muted small">Use this if you lost a device or signed in on a shared computer.</p>
+      <p className="muted small">
+        Use this if you lost a device or signed in on a shared computer.
+      </p>
     </section>
   );
 }

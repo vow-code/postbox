@@ -4,7 +4,15 @@
 
 Phone numbers are personal. Sharing one to join a group chat with a club, a class or people you just met shouldn't be the price of talking. In Postbox you sign in with a code sent to your email, pick an @username, and start chats by @username. To bring in someone new, type their email: they get an invite, and the chat is waiting for them the first time they sign in.
 
-> Status: **day 27 of a 30 day build**, pushed daily. See [the roadmap](docs/ROADMAP.md).
+> Status: **day 28 of a 30 day build**, pushed daily. See [the roadmap](docs/ROADMAP.md).
+
+<p align="center">
+  <img src="docs/screenshots/chat-light.png" alt="A group chat in Postbox with replies, reactions and read ticks" width="760" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/chat-dark.png" alt="The same chat in dark mode" width="460" />
+  <img src="docs/screenshots/phone.png" alt="Postbox on a phone" width="190" />
+</p>
 
 ## What works today
 
@@ -36,6 +44,7 @@ Phone numbers are personal. Sharing one to join a group chat with a club, a clas
 - Block, report and privacy (day 25): block someone and neither of you can send in your direct chat, they can't start a new chat with you or add you to groups, and they stop seeing when you're online. Report a person and their last 10 messages in that chat are saved for review (and they're blocked unless you untick it). In settings, choose whether anyone can start a chat with you or only people you already talk to. The refusal message is the same for a block and for that setting, so nobody learns they were blocked. Sending still takes 3 database trips: the block check rides along in the query that loads the members.
 - Photos and files (day 26): attach up to 10 photos or files to a message (button, drag and drop, or paste), with or without a caption. Photos show as a grid; other files download. Files are stored in Postgres by default, or uploaded straight from the browser to S3 or Cloudflare R2 with signed links when it's configured, and every download checks that you're in the chat ([setup](docs/DEPLOY.md#photos-and-files-on-render)).
 - Installable app and notifications (day 27): Postbox installs as an app on phones and computers (web app manifest, icons, a service worker that opens it even offline). Turn on notifications in Profile and new messages arrive as Web Push notifications while the app is closed; people with the app open aren't notified twice, and tapping a notification opens that chat. No setup: the push keys are derived from the server secret.
+- A designed interface (day 28): a design system of color tokens with light and dark themes (automatic or chosen in Profile), avatars with stable colors, a chat list with times and previews, day separators, a phone layout with tap-to-act bubbles, and a sign-in page that explains the app. Checked with axe: no accessibility violations on the sign-in and chat screens in either theme, visible keyboard focus, and reduced motion respected.
 - Message history with cursor pagination.
 - Postgres storage (day 2) with versioned SQL migrations that run on startup. Locally it uses PGlite, a real Postgres engine built into the app, so there's nothing to install; in production it connects to any Postgres via `DATABASE_URL`.
 - A responsive React web app, and a dev inbox panel that shows "sent" emails so you can demo several users without real inboxes.

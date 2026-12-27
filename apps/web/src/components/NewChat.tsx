@@ -24,6 +24,8 @@ export function NewChat({ onCreated, onCancel }: { onCreated: (chat: ChatDto) =>
 
   return (
     <form className="new-chat" onSubmit={submit}>
+      <h2>New chat</h2>
+      <p className="muted small">One person makes a direct chat. Two or more make a group, and you'll be asked for its name.</p>
       <label htmlFor="people">Who? Type @usernames, or emails to invite people who aren't on Postbox yet</label>
       <textarea
         id="people"

@@ -1,15 +1,44 @@
-import type { AuthResponse, ChatDto, MessageDto, PresenceDto, ServerEvent, UserDto } from "@postbox/shared";
+import type {
+  AuthResponse,
+  ChatDto,
+  MessageDto,
+  PresenceDto,
+  ServerEvent,
+  UserDto,
+} from "@postbox/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, type Realtime, api, connectRealtime } from "./api";
 import { TYPING_TTL_MS, typingNow } from "./presence";
-import { type LocalMessage, mergeHistory, newClientId, pendingMessage, reconcile, setStatus, applyUpdate, withReaction, withRetry } from "./outbox";
+import {
+  type LocalMessage,
+  mergeHistory,
+  newClientId,
+  pendingMessage,
+  reconcile,
+  setStatus,
+  applyUpdate,
+  withReaction,
+  withRetry,
+} from "./outbox";
 import { ChatView } from "./components/ChatView";
 import { Search } from "./components/Search";
+import { Avatar } from "./components/Avatar";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { NewChat } from "./components/NewChat";
 import { Settings } from "./components/Settings";
 import { UsernamePicker } from "./components/UsernamePicker";
 import { SignIn } from "./components/SignIn";
+
+/** "14:05" today, "Mon" this week, "12 Dec" before that. */
+function shortTime(iso: string) {
+  const d = new Date(iso);
+  const now = new Date();
+  if (d.toDateString() === now.toDateString())
+    return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (now.getTime() - d.getTime() < 6 * 86_400_000)
+    return d.toLocaleDateString([], { weekday: "short" });
+  return d.toLocaleDateString([], { day: "numeric", month: "short" });
+}
 
 export function App() {
   const [me, setMe] = useState<UserDto | null>(null);
@@ -28,13 +57,9 @@ export function App() {
 
   if (checking) return <div className="center muted">Loading…</div>;
   if (!me)
-    return (
-      <SignIn onSignedIn={(auth: AuthResponse) => setMe(auth.user)} />
-    );
+    return <SignIn onSignedIn={(auth: AuthResponse) => setMe(auth.user)} />;
   if (!me.username) return <UsernamePicker me={me} onDone={setMe} />;
-  return (
-    <Messenger me={me} onMeChanged={setMe} onSignedOut={signedOut} />
-  );
+  return <Messenger me={me} onMeChanged={setMe} onSignedOut={signedOut} />;
 }
 
 function Messenger({
@@ -48,9 +73,12 @@ function Messenger({
 }) {
   const [chats, setChats] = useState<ChatDto[]>([]);
   // A notification opens the app at /?chat=<id>; start there, then tidy the address.
-  const [activeId, setActiveId] = useState<string | null>(() => new URLSearchParams(location.search).get("chat"));
+  const [activeId, setActiveId] = useState<string | null>(() =>
+    new URLSearchParams(location.search).get("chat"),
+  );
   useEffect(() => {
-    if (new URLSearchParams(location.search).has("chat")) history.replaceState(null, "", location.pathname);
+    if (new URLSearchParams(location.search).has("chat"))
+      history.replaceState(null, "", location.pathname);
     // A notification tapped while the app is already open.
     const onMessage = (e: MessageEvent) => {
       if (e.data?.type === "open-chat" && typeof e.data.chatId === "string") {
@@ -60,24 +88,35 @@ function Messenger({
       }
     };
     navigator.serviceWorker?.addEventListener("message", onMessage);
-    return () => navigator.serviceWorker?.removeEventListener("message", onMessage);
+    return () =>
+      navigator.serviceWorker?.removeEventListener("message", onMessage);
   }, []);
   const [messages, setMessages] = useState<Record<string, LocalMessage[]>>({});
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
   const [searching, setSearching] = useState(false);
-  const [focus, setFocus] = useState<{ chatId: string; messageId: string; at: number } | null>(null);
+  const [focus, setFocus] = useState<{
+    chatId: string;
+    messageId: string;
+    at: number;
+  } | null>(null);
   const loaded = useRef(new Set<string>());
   const [composing, setComposing] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [online, setOnline] = useState(false);
   const [presence, setPresence] = useState<Record<string, PresenceDto>>({});
   // chatId -> userId -> time the "typing…" hint expires
-  const [typing, setTyping] = useState<Record<string, Record<string, number>>>({});
+  const [typing, setTyping] = useState<Record<string, Record<string, number>>>(
+    {},
+  );
   const realtime = useRef<Realtime | null>(null);
   const [catchUpProvider, setCatchUpProvider] = useState<string | null>(null);
   // Where the open chat stood when you opened it, before it got marked read.
-  const [opened, setOpened] = useState<{ chatId: string; since: string | null; unread: number } | null>(null);
+  const [opened, setOpened] = useState<{
+    chatId: string;
+    since: string | null;
+    unread: number;
+  } | null>(null);
 
   useEffect(() => {
     api
@@ -110,7 +149,11 @@ function Messenger({
           const last = c.lastMessage;
           if (last) saw(last.id);
           const mine = c.receipts.find((r) => r.userId === me.id);
-          if (last && last.senderId !== me.id && (!mine?.deliveredUpTo || mine.deliveredUpTo < last.id)) {
+          if (
+            last &&
+            last.senderId !== me.id &&
+            (!mine?.deliveredUpTo || mine.deliveredUpTo < last.id)
+          ) {
             void api.receipts(c.id, { deliveredUpTo: last.id }).catch(() => {});
           }
         }
@@ -120,7 +163,9 @@ function Messenger({
     const loadPresence = () =>
       api
         .presence()
-        .then((list) => setPresence(Object.fromEntries(list.map((p) => [p.userId, p]))))
+        .then((list) =>
+          setPresence(Object.fromEntries(list.map((p) => [p.userId, p]))),
+        )
         .catch(() => {});
 
     const stopTyping = (chatId: string, userId: string) =>
@@ -135,15 +180,34 @@ function Messenger({
         upsertChat(e.chat);
         void loadPresence(); // new people to know about
       }
-      if (e.type === "chat.updated") setChats((list) => list.map((c) => (c.id === e.chat.id ? { ...e.chat, lastMessage: c.lastMessage && e.chat.lastMessage && c.lastMessage.id > e.chat.lastMessage.id ? c.lastMessage : e.chat.lastMessage } : c)));
+      if (e.type === "chat.updated")
+        setChats((list) =>
+          list.map((c) =>
+            c.id === e.chat.id
+              ? {
+                  ...e.chat,
+                  lastMessage:
+                    c.lastMessage &&
+                    e.chat.lastMessage &&
+                    c.lastMessage.id > e.chat.lastMessage.id
+                      ? c.lastMessage
+                      : e.chat.lastMessage,
+                }
+              : c,
+          ),
+        );
       if (e.type === "chat.removed") {
         setChats((list) => list.filter((c) => c.id !== e.chatId));
         if (activeRef.current === e.chatId) setActiveId(null);
       }
-      if (e.type === "presence.updated") setPresence((all) => ({ ...all, [e.presence.userId]: e.presence }));
+      if (e.type === "presence.updated")
+        setPresence((all) => ({ ...all, [e.presence.userId]: e.presence }));
       if (e.type === "typing") {
         const until = Date.now() + TYPING_TTL_MS;
-        setTyping((all) => ({ ...all, [e.chatId]: { ...all[e.chatId], [e.userId]: until } }));
+        setTyping((all) => ({
+          ...all,
+          [e.chatId]: { ...all[e.chatId], [e.userId]: until },
+        }));
         setTimeout(() => {
           setTyping((all) => {
             const at = all[e.chatId]?.[e.userId];
@@ -161,7 +225,8 @@ function Messenger({
           list.map((c) => {
             if (!c.members.some((m) => m.id === u.id)) return c;
             const members = c.members.map((m) => (m.id === u.id ? u : m));
-            const title = c.kind === "direct" && u.id !== me.id ? u.displayName : c.title;
+            const title =
+              c.kind === "direct" && u.id !== me.id ? u.displayName : c.title;
             return { ...c, members, title };
           }),
         );
@@ -170,7 +235,12 @@ function Messenger({
         setChats((list) =>
           list.map((c) =>
             c.id === e.chatId
-              ? { ...c, receipts: c.receipts.map((r) => (r.userId === e.receipt.userId ? e.receipt : r)) }
+              ? {
+                  ...c,
+                  receipts: c.receipts.map((r) =>
+                    r.userId === e.receipt.userId ? e.receipt : r,
+                  ),
+                }
               : c,
           ),
         );
@@ -182,13 +252,22 @@ function Messenger({
           if (!list) return all;
           return { ...all, [m.chatId]: applyUpdate(list, m) };
         });
-        setChats((list) => list.map((c) => (c.lastMessage?.id === m.id ? { ...c, lastMessage: m } : c)));
+        setChats((list) =>
+          list.map((c) =>
+            c.lastMessage?.id === m.id ? { ...c, lastMessage: m } : c,
+          ),
+        );
       }
       if (e.type === "reactions.updated") {
         setMessages((all) => {
           const list = all[e.chatId];
           if (!list) return all;
-          return { ...all, [e.chatId]: list.map((m) => (m.id === e.messageId ? { ...m, reactions: e.reactions } : m)) };
+          return {
+            ...all,
+            [e.chatId]: list.map((m) =>
+              m.id === e.messageId ? { ...m, reactions: e.reactions } : m,
+            ),
+          };
         });
       }
       if (e.type === "message.created") {
@@ -205,7 +284,8 @@ function Messenger({
     const applyMessage = (m: MessageDto) => {
       saw(m.id);
       // It reached this device: tell the sender (✓✓).
-      if (m.senderId !== me.id) void api.receipts(m.chatId, { deliveredUpTo: m.id }).catch(() => {});
+      if (m.senderId !== me.id)
+        void api.receipts(m.chatId, { deliveredUpTo: m.id }).catch(() => {});
       const firstTime = !counted.current.has(m.id);
       counted.current.add(m.id);
       setMessages((all) => {
@@ -219,10 +299,21 @@ function Messenger({
           void api.chats().then(setChats); // a chat we haven't seen yet
           return list;
         }
-        const reading = activeRef.current === m.chatId && document.visibilityState === "visible";
-        const unreadCount = m.senderId !== me.id && !reading && firstTime ? chat.unreadCount + 1 : chat.unreadCount;
-        const lastMessage = !chat.lastMessage || m.id > chat.lastMessage.id ? m : chat.lastMessage;
-        return [{ ...chat, lastMessage, unreadCount }, ...list.filter((c) => c.id !== m.chatId)];
+        const reading =
+          activeRef.current === m.chatId &&
+          document.visibilityState === "visible";
+        const unreadCount =
+          m.senderId !== me.id && !reading && firstTime
+            ? chat.unreadCount + 1
+            : chat.unreadCount;
+        const lastMessage =
+          !chat.lastMessage || m.id > chat.lastMessage.id
+            ? m
+            : chat.lastMessage;
+        return [
+          { ...chat, lastMessage, unreadCount },
+          ...list.filter((c) => c.id !== m.chatId),
+        ];
       });
     };
 
@@ -241,8 +332,15 @@ function Messenger({
           const { messages: missed, hasMore } = await api.sync(since);
           missed.forEach((m) => {
             saw(m.id);
-            setMessages((all) => (all[m.chatId] ? { ...all, [m.chatId]: reconcile(all[m.chatId]!, m) } : all));
-            if (m.senderId !== me.id) void api.receipts(m.chatId, { deliveredUpTo: m.id }).catch(() => {});
+            setMessages((all) =>
+              all[m.chatId]
+                ? { ...all, [m.chatId]: reconcile(all[m.chatId]!, m) }
+                : all,
+            );
+            if (m.senderId !== me.id)
+              void api
+                .receipts(m.chatId, { deliveredUpTo: m.id })
+                .catch(() => {});
           });
           if (!hasMore || !missed.length) break;
           since = missed.at(-1)!.id;
@@ -254,7 +352,13 @@ function Messenger({
         if (open) {
           const history = await api.messages(open);
           // The fresh page replaces the cached copy; only messages still sending are kept.
-          setMessages((all) => ({ ...all, [open]: mergeHistory(history, (all[open] ?? []).filter((m) => m.status)) }));
+          setMessages((all) => ({
+            ...all,
+            [open]: mergeHistory(
+              history,
+              (all[open] ?? []).filter((m) => m.status),
+            ),
+          }));
         }
       } catch {
         // The next reconnect tries again.
@@ -284,7 +388,11 @@ function Messenger({
     }
     const chat = chats.find((c) => c.id === activeId);
     const mine = chat?.receipts.find((r) => r.userId === me.id);
-    setOpened({ chatId: activeId, since: mine?.readUpTo ?? null, unread: chat?.unreadCount ?? 0 });
+    setOpened({
+      chatId: activeId,
+      since: mine?.readUpTo ?? null,
+      unread: chat?.unreadCount ?? 0,
+    });
     // Only on opening; later changes to the chat list shouldn't move it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeId]);
@@ -296,7 +404,10 @@ function Messenger({
     void api.messages(activeId).then((history) => {
       history.forEach((m) => saw(m.id));
       // Keep anything sent while history was loading.
-      setMessages((all) => ({ ...all, [activeId]: mergeHistory(history, all[activeId] ?? []) }));
+      setMessages((all) => ({
+        ...all,
+        [activeId]: mergeHistory(history, all[activeId] ?? []),
+      }));
     });
   }, [activeId]);
 
@@ -317,7 +428,17 @@ function Messenger({
       update((list) =>
         list.some((m) => m.clientId === clientId)
           ? setStatus(list, clientId, "pending")
-          : [...list, pendingMessage(chatId, me.id, body, clientId, replyTo, attachments)],
+          : [
+              ...list,
+              pendingMessage(
+                chatId,
+                me.id,
+                body,
+                clientId,
+                replyTo,
+                attachments,
+              ),
+            ],
       );
       try {
         const saved = await withRetry(() =>
@@ -345,7 +466,8 @@ function Messenger({
     setActiveId(chatId);
     setComposing(false);
     setShowSettings(false);
-    const put = (list: LocalMessage[]) => setMessages((all) => ({ ...all, [chatId]: list }));
+    const put = (list: LocalMessage[]) =>
+      setMessages((all) => ({ ...all, [chatId]: list }));
     let list = messagesRef.current[chatId];
     if (!list || !loaded.current.has(chatId)) {
       loaded.current.add(chatId);
@@ -354,7 +476,11 @@ function Messenger({
       list = mergeHistory(history, messagesRef.current[chatId] ?? []);
       put(list);
     }
-    for (let page = 0; page < 10 && !list.some((m) => m.id === messageId); page++) {
+    for (
+      let page = 0;
+      page < 10 && !list.some((m) => m.id === messageId);
+      page++
+    ) {
       const oldest = list.find((m) => !m.status)?.id;
       if (!oldest) break;
       const older = await api.messages(chatId, oldest);
@@ -366,12 +492,20 @@ function Messenger({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const allNames = new Map(chats.flatMap((c) => c.members.map((m) => [m.id, m.id === me.id ? "You" : m.displayName] as const)));
+  const allNames = new Map(
+    chats.flatMap((c) =>
+      c.members.map(
+        (m) => [m.id, m.id === me.id ? "You" : m.displayName] as const,
+      ),
+    ),
+  );
 
   const active = chats.find((c) => c.id === activeId) ?? null;
 
   // Mark the open chat as read up to its newest saved message while the tab is visible.
-  const [visible, setVisible] = useState(document.visibilityState === "visible");
+  const [visible, setVisible] = useState(
+    document.visibilityState === "visible",
+  );
   useEffect(() => {
     const onChange = () => setVisible(document.visibilityState === "visible");
     document.addEventListener("visibilitychange", onChange);
@@ -379,79 +513,161 @@ function Messenger({
   }, []);
   const activeList = activeId ? messages[activeId] : undefined;
   const newestSaved = activeList?.filter((m) => !m.status).at(-1)?.id;
-  const myReadUpTo = active?.receipts.find((r) => r.userId === me.id)?.readUpTo ?? null;
+  const myReadUpTo =
+    active?.receipts.find((r) => r.userId === me.id)?.readUpTo ?? null;
   useEffect(() => {
     if (!activeId || !visible || !newestSaved) return;
     if (myReadUpTo && myReadUpTo >= newestSaved) return;
-    setChats((list) => list.map((c) => (c.id === activeId ? { ...c, unreadCount: 0 } : c)));
+    setChats((list) =>
+      list.map((c) => (c.id === activeId ? { ...c, unreadCount: 0 } : c)),
+    );
     void api.receipts(activeId, { readUpTo: newestSaved }).catch(() => {});
   }, [activeId, visible, newestSaved, myReadUpTo]);
 
   // Unread total in the tab title, like other messengers.
   const totalUnread = chats.reduce((n, c) => n + c.unreadCount, 0);
   useEffect(() => {
-    document.title = totalUnread ? `(${totalUnread}) Postbox` : "Postbox · chat without phone numbers";
+    document.title = totalUnread
+      ? `(${totalUnread}) Postbox`
+      : "Postbox · chat without phone numbers";
   }, [totalUnread]);
 
   return (
-    <div className={`app ${active || composing || showSettings ? "has-main" : ""}`}>
-      <aside className="sidebar">
+    <div
+      className={`app ${active || composing || showSettings ? "has-main" : ""}`}
+    >
+      <aside className="sidebar" aria-label="Chats">
+        <h1 className="visually-hidden">Postbox</h1>
         <header>
-          <div>
-            <strong>{me.displayName}</strong>
-            <div className="muted small">
-              <span className={`dot ${online ? "on" : ""}`} /> @{me.username}
+          <div className="me">
+            <Avatar id={me.id} name={me.displayName} online={online} />
+            <div style={{ minWidth: 0 }}>
+              <strong>{me.displayName}</strong>
+              <div className="muted small">
+                @{me.username}
+                {online ? "" : " · reconnecting…"}
+              </div>
             </div>
-            <div className="muted tiny">build {__APP_BUILD__}</div>
           </div>
-          <div className="row">
-            <button className="link" onClick={() => (setShowSettings(true), setActiveId(null), setComposing(false))}>
-              Profile
+          <div className="row" style={{ gap: "0.1rem" }}>
+            <button
+              className="icon-btn"
+              aria-label="Profile and settings"
+              title="Profile and settings"
+              onClick={() => (
+                setShowSettings(true),
+                setActiveId(null),
+                setComposing(false)
+              )}
+            >
+              ⚙
             </button>
-            <button className="link" onClick={() => void api.signOut().finally(onSignedOut)}>
-              Sign out
+            <button
+              className="icon-btn"
+              aria-label="Sign out"
+              title="Sign out"
+              onClick={() => void api.signOut().finally(onSignedOut)}
+            >
+              ⏻
             </button>
           </div>
         </header>
-        <button className="new" onClick={() => (setComposing(true), setActiveId(null), setShowSettings(false))}>
-          + New chat
-        </button>
+        <div className="sidebar-actions">
+          <button
+            className="new"
+            onClick={() => (
+              setComposing(true),
+              setActiveId(null),
+              setShowSettings(false)
+            )}
+          >
+            + New chat
+          </button>
+        </div>
         <Search
           names={allNames}
           onActive={setSearching}
           onOpen={(r) => void jumpTo(r.message.chatId, r.message.id)}
         />
         <ul className="chat-list" hidden={searching}>
-          {chats.length === 0 && <li className="muted small">No chats yet. Start one with someone's @username or email.</li>}
-          {chats.map((c) => (
-            <li key={c.id}>
-              <button
-                className={c.id === activeId ? "active" : ""}
-                onClick={() => (setActiveId(c.id), setComposing(false), setShowSettings(false))}
-              >
-                <span className="row spread">
-                  <strong>{c.title}</strong>
-                  {c.unreadCount > 0 && <span className="unread">{c.unreadCount}</span>}
-                </span>
-                {typingNow(typing[c.id]).length > 0 ? (
-                  <span className="small typing">typing…</span>
-                ) : (
-                  <span className="muted small">
-                    {c.lastMessage?.deleted
-                      ? "This message was deleted"
-                      : c.lastMessage && !c.lastMessage.body
-                        ? "📎 Photo or file"
-                        : (c.lastMessage?.body ?? (c.kind === "group" ? "Group created" : "New chat"))}
-                  </span>
-                )}
-              </button>
+          {chats.length === 0 && (
+            <li className="empty muted small">
+              No chats yet. Start one with someone's @username or email.
             </li>
-          ))}
+          )}
+          {chats.map((c) => {
+            const other =
+              c.kind === "direct"
+                ? c.members.find((m) => m.id !== me.id)
+                : undefined;
+            const isTyping = typingNow(typing[c.id]).length > 0;
+            const last = c.lastMessage;
+            const preview = last?.deleted
+              ? "This message was deleted"
+              : last && !last.body
+                ? "📎 Photo or file"
+                : last
+                  ? `${last.senderId === me.id ? "You: " : c.kind === "group" && last.kind === "user" ? `${allNames.get(last.senderId) ?? "Someone"}: ` : ""}${last.body}`
+                  : c.kind === "group"
+                    ? "Group created"
+                    : "Say hello 👋";
+            return (
+              <li key={c.id}>
+                <button
+                  className={`chat-row ${c.id === activeId ? "active" : ""} ${c.unreadCount > 0 ? "unread" : ""}`}
+                  aria-current={c.id === activeId ? "true" : undefined}
+                  onClick={() => (
+                    setActiveId(c.id),
+                    setComposing(false),
+                    setShowSettings(false)
+                  )}
+                >
+                  <Avatar
+                    id={other?.id ?? c.id}
+                    name={c.title}
+                    group={c.kind === "group"}
+                    online={!!other && !!presence[other.id]?.online}
+                  />
+                  <span className="text">
+                    <span className="line">
+                      <span className="name">{c.title}</span>
+                      <span className="when">
+                        {shortTime(last?.createdAt ?? c.createdAt)}
+                      </span>
+                    </span>
+                    <span className="line">
+                      {isTyping ? (
+                        <span className="preview typing">typing…</span>
+                      ) : (
+                        <span className="preview">{preview}</span>
+                      )}
+                      {c.unreadCount > 0 && (
+                        <span
+                          className="unread"
+                          aria-label={`${c.unreadCount} unread`}
+                        >
+                          {c.unreadCount}
+                        </span>
+                      )}
+                    </span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
         </ul>
+        <div className="sidebar-footer muted tiny">
+          Postbox · build {__APP_BUILD__}
+        </div>
       </aside>
       <main>
         {showSettings ? (
-          <Settings me={me} onUpdated={onMeChanged} onSignedOut={onSignedOut} onClose={() => setShowSettings(false)} />
+          <Settings
+            me={me}
+            onUpdated={onMeChanged}
+            onSignedOut={onSignedOut}
+            onClose={() => setShowSettings(false)}
+          />
         ) : composing ? (
           <NewChat
             onCancel={() => setComposing(false)}
@@ -462,7 +678,10 @@ function Messenger({
             }}
           />
         ) : active ? (
-          <ErrorBoundary title="This chat couldn't be shown" resetKey={active.id}>
+          <ErrorBoundary
+            title="This chat couldn't be shown"
+            resetKey={active.id}
+          >
             <ChatView
               key={active.id}
               chat={active}
@@ -471,9 +690,15 @@ function Messenger({
                 catchUpProvider
                   ? {
                       provider: catchUpProvider,
-                      unreadAtOpen: opened?.chatId === active.id ? opened.unread : 0,
+                      unreadAtOpen:
+                        opened?.chatId === active.id ? opened.unread : 0,
                       run: () =>
-                        api.catchUp(active.id, (opened?.chatId === active.id ? opened.since : null) ?? undefined),
+                        api.catchUp(
+                          active.id,
+                          (opened?.chatId === active.id
+                            ? opened.since
+                            : null) ?? undefined,
+                        ),
                       suggest: () => api.suggestReplies(active.id),
                     }
                   : undefined
@@ -482,38 +707,81 @@ function Messenger({
               messages={messages[active.id] ?? []}
               presence={presence}
               typing={typingNow(typing[active.id])}
-              onTyping={() => realtime.current?.send({ type: "typing", chatId: active.id })}
-              onSend={(body, replyTo, attachments) => void sendMessage(active.id, body, undefined, replyTo, attachments)}
-              onRetry={(m) => void sendMessage(active.id, m.body, m.clientId!, m.replyTo, m.attachments)}
+              onTyping={() =>
+                realtime.current?.send({ type: "typing", chatId: active.id })
+              }
+              onSend={(body, replyTo, attachments) =>
+                void sendMessage(
+                  active.id,
+                  body,
+                  undefined,
+                  replyTo,
+                  attachments,
+                )
+              }
+              onRetry={(m) =>
+                void sendMessage(
+                  active.id,
+                  m.body,
+                  m.clientId!,
+                  m.replyTo,
+                  m.attachments,
+                )
+              }
               onUpload={(file) => api.upload(active.id, file)}
               onEdit={async (m, body) => {
                 const saved = await api.editMessage(active.id, m.id, body);
-                setMessages((all) => ({ ...all, [saved.chatId]: applyUpdate(all[saved.chatId] ?? [], saved) }));
+                setMessages((all) => ({
+                  ...all,
+                  [saved.chatId]: applyUpdate(all[saved.chatId] ?? [], saved),
+                }));
               }}
               onDelete={async (m) => {
                 const saved = await api.deleteMessage(active.id, m.id);
-                setMessages((all) => ({ ...all, [saved.chatId]: applyUpdate(all[saved.chatId] ?? [], saved) }));
-                setChats((list) => list.map((c) => (c.lastMessage?.id === saved.id ? { ...c, lastMessage: saved } : c)));
+                setMessages((all) => ({
+                  ...all,
+                  [saved.chatId]: applyUpdate(all[saved.chatId] ?? [], saved),
+                }));
+                setChats((list) =>
+                  list.map((c) =>
+                    c.lastMessage?.id === saved.id
+                      ? { ...c, lastMessage: saved }
+                      : c,
+                  ),
+                );
               }}
               onReact={(m, emoji) => {
                 const chatId = active.id;
                 // Show it at once; the server's reactions.updated event confirms (or corrects) it.
-                const mineBefore = m.reactions.find((r) => r.userIds.includes(me.id))?.emoji ?? null;
+                const mineBefore =
+                  m.reactions.find((r) => r.userIds.includes(me.id))?.emoji ??
+                  null;
                 const next = mineBefore === emoji ? null : emoji;
                 setMessages((all) => ({
                   ...all,
-                  [chatId]: (all[chatId] ?? []).map((x) => (x.id === m.id ? { ...x, reactions: withReaction(x.reactions, me.id, next) } : x)),
+                  [chatId]: (all[chatId] ?? []).map((x) =>
+                    x.id === m.id
+                      ? {
+                          ...x,
+                          reactions: withReaction(x.reactions, me.id, next),
+                        }
+                      : x,
+                  ),
                 }));
                 void api.react(chatId, m.id, next).then(
                   (reactions) =>
                     setMessages((all) => ({
                       ...all,
-                      [chatId]: (all[chatId] ?? []).map((x) => (x.id === m.id ? { ...x, reactions } : x)),
+                      [chatId]: (all[chatId] ?? []).map((x) =>
+                        x.id === m.id ? { ...x, reactions } : x,
+                      ),
                     })),
                   () =>
                     setMessages((all) => ({
                       ...all,
-                      [chatId]: (all[chatId] ?? []).map((x) => (x.id === m.id ? { ...x, reactions: m.reactions } : x)),
+                      [chatId]: (all[chatId] ?? []).map((x) =>
+                        x.id === m.id ? { ...x, reactions: m.reactions } : x,
+                      ),
                     })),
                 );
               }}
@@ -524,11 +792,32 @@ function Messenger({
             />
           </ErrorBoundary>
         ) : (
-          <div className="center muted">Pick a chat or start a new one.</div>
+          <div className="welcome">
+            <img src="/icons/icon-192.png" alt="" />
+            <h2>Welcome to Postbox</h2>
+            <p>
+              Chats with just an email or an @username. No phone number needed.
+            </p>
+            <ul className="small">
+              <li>Start a chat or a group with + New chat</li>
+              <li>Share photos and files, reply, react and search</li>
+              <li>
+                Away for a while? ✨ Catch me up summarises what you missed
+              </li>
+            </ul>
+          </div>
         )}
         {(active || composing || showSettings) && (
-          <button className="back link" onClick={() => (setActiveId(null), setComposing(false), setShowSettings(false))}>
-            ← Chats
+          <button
+            className="back icon-btn"
+            aria-label="Back to chats"
+            onClick={() => (
+              setActiveId(null),
+              setComposing(false),
+              setShowSettings(false)
+            )}
+          >
+            ←
           </button>
         )}
       </main>

@@ -9,8 +9,9 @@ import {
   type SuggestRepliesResponse,
   type UserDto,
 } from "@postbox/shared";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, Fragment, useEffect, useRef, useState } from "react";
 import { handleOf } from "../handle";
+import { Avatar, hueOf } from "./Avatar";
 import { GroupInfo } from "./GroupInfo";
 import { ReportDialog } from "./ReportDialog";
 import { api } from "../api";
@@ -28,11 +29,16 @@ interface PendingFile {
   error?: string;
 }
 
-const size = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+const size = (n: number) =>
+  n < 1024 * 1024
+    ? `${Math.max(1, Math.round(n / 1024))} KB`
+    : `${(n / 1024 / 1024).toFixed(1)} MB`;
 
 /** Photos as a grid (click opens full size), other files as download links. */
 function Attachments({ items }: { items: LocalMessage["attachments"] }) {
-  const images = items.filter((a) => (INLINE_IMAGE_TYPES as readonly string[]).includes(a.contentType));
+  const images = items.filter((a) =>
+    (INLINE_IMAGE_TYPES as readonly string[]).includes(a.contentType),
+  );
   const others = items.filter((a) => !images.includes(a));
   return (
     <div className="attachments">
@@ -58,9 +64,25 @@ function Attachments({ items }: { items: LocalMessage["attachments"] }) {
   );
 }
 
+/** "Today", "Yesterday", or a date, for the separators between days. */
+function dayOf(iso: string) {
+  const d = new Date(iso);
+  const today = new Date();
+  const yesterday = new Date(today.getTime() - 86_400_000);
+  if (d.toDateString() === today.toDateString()) return "Today";
+  if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
+  return d.toLocaleDateString([], {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    ...(d.getFullYear() !== today.getFullYear() ? { year: "numeric" } : {}),
+  });
+}
+
 const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 
-const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const time = (iso: string) =>
+  new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
 export function ChatView({
   chat,
@@ -87,7 +109,11 @@ export function ChatView({
   presence?: Record<string, PresenceDto>;
   /** Ids of the members typing right now. */
   typing?: string[];
-  onSend: (body: string, replyTo: LocalMessage["replyTo"], attachments: LocalMessage["attachments"]) => void;
+  onSend: (
+    body: string,
+    replyTo: LocalMessage["replyTo"],
+    attachments: LocalMessage["attachments"],
+  ) => void;
   /** Uploads one file to this chat; resolves to its attachment id. */
   onUpload?: (file: File) => Promise<string>;
   onRetry: (message: LocalMessage) => void;
@@ -109,16 +135,31 @@ export function ChatView({
   };
 }) {
   // Suggested replies belong to one "latest message"; a new message clears them.
-  const [replies, setReplies] = useState<{ forId: string; state: "loading" | "done" | "error"; items: string[] } | null>(
-    null,
-  );
+  const [replies, setReplies] = useState<{
+    forId: string;
+    state: "loading" | "done" | "error";
+    items: string[];
+  } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const [summary, setSummary] = useState<
-    { state: "loading" } | { state: "done"; result: CatchUpResponse } | { state: "error"; message: string } | null
+    | { state: "loading" }
+    | { state: "done"; result: CatchUpResponse }
+    | { state: "error"; message: string }
+    | null
   >(null);
   const [bannerHidden, setBannerHidden] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
   const [reporting, setReporting] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [selected, setSelected] = useState<string | null>(null);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const close = (e: MouseEvent) => {
+      if (!(e.target as Element).closest?.(".actions")) setMenuOpen(false);
+    };
+    document.addEventListener("click", close);
+    return () => document.removeEventListener("click", close);
+  }, [menuOpen]);
   async function runCatchUp() {
     if (!catchUp) return;
     setBannerHidden(true);
@@ -126,7 +167,10 @@ export function ChatView({
     try {
       setSummary({ state: "done", result: await catchUp.run() });
     } catch (e) {
-      setSummary({ state: "error", message: e instanceof Error ? e.message : "Couldn't catch you up." });
+      setSummary({
+        state: "error",
+        message: e instanceof Error ? e.message : "Couldn't catch you up.",
+      });
     }
   }
   const [draft, setDraft] = useState("");
@@ -141,15 +185,31 @@ export function ChatView({
       const local: PendingFile = {
         key: `${Date.now()}-${Math.random()}`,
         file,
-        preview: file.type.startsWith("image/") ? URL.createObjectURL(file) : null,
+        preview: file.type.startsWith("image/")
+          ? URL.createObjectURL(file)
+          : null,
         status: "uploading",
       };
       setFiles((all) => [...all, local]);
       onUpload(file).then(
-        (attachmentId) => setFiles((all) => all.map((f) => (f.key === local.key ? { ...f, status: "ready", attachmentId } : f))),
+        (attachmentId) =>
+          setFiles((all) =>
+            all.map((f) =>
+              f.key === local.key ? { ...f, status: "ready", attachmentId } : f,
+            ),
+          ),
         (err) =>
           setFiles((all) =>
-            all.map((f) => (f.key === local.key ? { ...f, status: "failed", error: err instanceof Error ? err.message : "Upload failed." } : f)),
+            all.map((f) =>
+              f.key === local.key
+                ? {
+                    ...f,
+                    status: "failed",
+                    error:
+                      err instanceof Error ? err.message : "Upload failed.",
+                  }
+                : f,
+            ),
           ),
       );
     }
@@ -180,7 +240,9 @@ export function ChatView({
     try {
       await onDelete(m);
     } catch (e) {
-      setChangeError(e instanceof Error ? e.message : "Couldn't delete that message.");
+      setChangeError(
+        e instanceof Error ? e.message : "Couldn't delete that message.",
+      );
     }
   }
   const lastTypingSent = useRef(0);
@@ -197,15 +259,26 @@ export function ChatView({
   /** ✓ saved, ✓✓ on everyone's device, blue ✓✓ read by everyone. Ids sort by time. */
   function ticks(id: string) {
     const readBy = others.filter((r) => r.readUpTo && r.readUpTo >= id);
-    const deliveredTo = others.filter((r) => r.deliveredUpTo && r.deliveredUpTo >= id);
-    const label = readBy.length ? `Read by ${readBy.map((r) => names.get(r.userId)).join(", ")}` : undefined;
-    if (others.length && readBy.length === others.length) return { mark: "✓✓", cls: "read", label };
-    if (others.length && deliveredTo.length === others.length) return { mark: "✓✓", cls: "", label: label ?? "Delivered" };
+    const deliveredTo = others.filter(
+      (r) => r.deliveredUpTo && r.deliveredUpTo >= id,
+    );
+    const label = readBy.length
+      ? `Read by ${readBy.map((r) => names.get(r.userId)).join(", ")}`
+      : undefined;
+    if (others.length && readBy.length === others.length)
+      return { mark: "✓✓", cls: "read", label };
+    if (others.length && deliveredTo.length === others.length)
+      return { mark: "✓✓", cls: "", label: label ?? "Delivered" };
     return { mark: "✓", cls: "", label: label ?? "Sent" };
   }
   const invited = chat.members.filter((m) => !m.joined);
-  const other = chat.kind === "direct" ? chat.members.find((m) => m.id !== me.id) : undefined;
-  const typingNames = typing.filter((id) => id !== me.id).map((id) => names.get(id) ?? "Someone");
+  const other =
+    chat.kind === "direct"
+      ? chat.members.find((m) => m.id !== me.id)
+      : undefined;
+  const typingNames = typing
+    .filter((id) => id !== me.id)
+    .map((id) => names.get(id) ?? "Someone");
   const status =
     chat.kind === "direct"
       ? typingNames.length
@@ -215,7 +288,8 @@ export function ChatView({
 
   const latest = messages.filter((m) => !m.status).at(-1);
   const canSuggest = !!catchUp && !!latest && latest.senderId !== me.id;
-  const shownReplies = replies && latest && replies.forId === latest.id ? replies : null;
+  const shownReplies =
+    replies && latest && replies.forId === latest.id ? replies : null;
 
   async function suggestReplies() {
     if (!catchUp || !latest) return;
@@ -277,7 +351,10 @@ export function ChatView({
           setEditing(null);
           setDraft("");
         },
-        (err) => setChangeError(err instanceof Error ? err.message : "Couldn't save the edit."),
+        (err) =>
+          setChangeError(
+            err instanceof Error ? err.message : "Couldn't save the edit.",
+          ),
       );
       return;
     }
@@ -293,7 +370,14 @@ export function ChatView({
       url: f.preview ?? "",
     }));
     setFiles([]);
-    const quote = replyTo ? { id: replyTo.id, senderId: replyTo.senderId, body: replyTo.body.slice(0, 160), deleted: false } : null;
+    const quote = replyTo
+      ? {
+          id: replyTo.id,
+          senderId: replyTo.senderId,
+          body: replyTo.body.slice(0, 160),
+          deleted: false,
+        }
+      : null;
     setReplyTo(null);
     onSend(body, quote, attachments); // shows at once; delivery state appears on the bubble
   }
@@ -301,59 +385,121 @@ export function ChatView({
   return (
     <section className="chat">
       <header>
-        <div className="row spread">
+        <Avatar
+          id={other?.id ?? chat.id}
+          name={chat.title}
+          group={chat.kind === "group"}
+          online={!!other && !!presence[other.id]?.online}
+        />
+        <div className="title">
           <h2>{chat.title}</h2>
-          <span className="row">
-            {catchUp && (
-              <button className="link small" onClick={() => void runCatchUp()} disabled={summary?.state === "loading"}>
-                ✨ Catch me up
-              </button>
-            )}
-            {chat.kind === "group" && (
-              <button className="link small" onClick={() => setShowInfo((v) => !v)} aria-expanded={showInfo}>
-                Group info
-              </button>
-            )}
-            {other && (
-              <>
-                <button
-                  className="link small"
-                  onClick={() => {
-                    if (chat.blockedByYou) void api.unblock(other.id);
-                    else if (window.confirm(`Block ${other.displayName}? They won't be able to message you or see when you're online.`))
-                      void api.block(other.id);
-                  }}
-                >
-                  {chat.blockedByYou ? "Unblock" : "Block"}
-                </button>
-                <button className="link small danger" onClick={() => setReporting(true)}>
-                  Report
-                </button>
-              </>
-            )}
-          </span>
-        </div>
-        {status ? (
-          <div className={`small ${typingNames.length ? "typing" : "muted"}`} aria-live="polite">
-            {status}
+          <div
+            className={`sub ${typingNames.length ? "typing" : ""}`}
+            aria-live="polite"
+          >
+            {status || chat.members.map(handleOf).join(", ")}
+            {invited.length > 0 &&
+              ` · not joined yet: ${invited.map(handleOf).join(", ")}`}
           </div>
-        ) : null}
-        {chat.kind === "group" || !status ? (
-          <div className="muted small">{chat.members.map(handleOf).join(", ")}</div>
-        ) : null}
-        {invited.length > 0 && (
-          <div className="muted small">Not joined yet: {invited.map(handleOf).join(", ")}</div>
-        )}
+        </div>
+        <div className="actions">
+          {catchUp && (
+            <button
+              className="link small"
+              onClick={() => void runCatchUp()}
+              disabled={summary?.state === "loading"}
+              title="Summarise what you missed"
+            >
+              ✨ <span className="label-text">Catch me up</span>
+            </button>
+          )}
+          {chat.kind === "group" && (
+            <button
+              className="icon-btn"
+              onClick={() => setShowInfo((v) => !v)}
+              aria-expanded={showInfo}
+              aria-label="Group info"
+              title="Group info"
+            >
+              ⓘ
+            </button>
+          )}
+          {other && (
+            <>
+              <button
+                className="icon-btn"
+                aria-label="More options"
+                title="More options"
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
+                onClick={() => setMenuOpen((v) => !v)}
+              >
+                ⋯
+              </button>
+              {menuOpen && (
+                <div
+                  className="menu"
+                  role="menu"
+                  onKeyDown={(e) => e.key === "Escape" && setMenuOpen(false)}
+                >
+                  <button
+                    role="menuitem"
+                    autoFocus
+                    onClick={() => {
+                      setMenuOpen(false);
+                      if (chat.blockedByYou) void api.unblock(other.id);
+                      else if (
+                        window.confirm(
+                          `Block ${other.displayName}? They won't be able to message you or see when you're online.`,
+                        )
+                      )
+                        void api.block(other.id);
+                    }}
+                  >
+                    {chat.blockedByYou
+                      ? `Unblock ${other.displayName}`
+                      : `Block ${other.displayName}`}
+                  </button>
+                  <button
+                    role="menuitem"
+                    className="danger-item"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setReporting(true);
+                    }}
+                  >
+                    Report {other.displayName}
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </div>
       </header>
-      {reporting && other && <ReportDialog person={other} chatId={chat.id} onClose={() => setReporting(false)} />}
+      {reporting && other && (
+        <ReportDialog
+          person={other}
+          chatId={chat.id}
+          onClose={() => setReporting(false)}
+        />
+      )}
       {showInfo && chat.kind === "group" && (
-        <GroupInfo chat={chat} me={me} onClose={() => setShowInfo(false)} onLeft={onLeft} />
+        <GroupInfo
+          chat={chat}
+          me={me}
+          onClose={() => setShowInfo(false)}
+          onLeft={onLeft}
+        />
       )}
       {catchUp && !bannerHidden && !summary && catchUp.unreadAtOpen >= 3 && (
         <div className="catchup-banner">
           <span>{catchUp.unreadAtOpen} new messages</span>
           <button onClick={() => void runCatchUp()}>Catch me up</button>
-          <button className="link" aria-label="Dismiss" onClick={() => setBannerHidden(true)}>
+          <button
+            className="link"
+            aria-label="Dismiss"
+            onClick={() => setBannerHidden(true)}
+          >
             ×
           </button>
         </div>
@@ -368,270 +514,407 @@ export function ChatView({
                   ? "Sample summary (no AI key on this server)"
                   : "Summary by Claude"}
             </strong>
-            <button className="link" aria-label="Close summary" onClick={() => setSummary(null)}>
+            <button
+              className="link"
+              aria-label="Close summary"
+              onClick={() => setSummary(null)}
+            >
               ×
             </button>
           </div>
-          {summary.state === "done" && <div className="catchup-text">{summary.result.summary}</div>}
-          {summary.state === "error" && <div className="error small">{summary.message}</div>}
+          {summary.state === "done" && (
+            <div className="catchup-text">{summary.result.summary}</div>
+          )}
+          {summary.state === "error" && (
+            <div className="error small">{summary.message}</div>
+          )}
           {summary.state === "done" && summary.result.messageCount > 0 && (
-            <div className="muted tiny">Covers {summary.result.messageCount} messages. AI can get things wrong.</div>
+            <div className="muted tiny">
+              Covers {summary.result.messageCount} messages. AI can get things
+              wrong.
+            </div>
           )}
         </div>
       )}
       <div className="messages">
         {messages.length === 0 && <p className="muted center">Say hello 👋</p>}
-        {messages.map((m) => {
-          if (m.kind === "system") {
-            return (
-              <div key={m.id} className="system-message" role="note">
-                {m.body}
+        {messages.map((m, i) => (
+          <Fragment key={m.id}>
+            {(i === 0 ||
+              dayOf(messages[i - 1]!.createdAt) !== dayOf(m.createdAt)) && (
+              <div className="day" role="separator">
+                {dayOf(m.createdAt)}
               </div>
-            );
-          }
-          const mine = m.senderId === me.id;
-          return (
-            <div
-              key={m.id}
-              id={`msg-${m.id}`}
-              className={`bubble ${mine ? "mine" : ""} ${m.status ?? ""} ${flash === m.id ? "flash" : ""}`}
-            >
-              {!mine && chat.kind === "group" && <div className="sender">{names.get(m.senderId)}</div>}
-              {m.replyTo && !m.deleted && (
-                <div className="quote">
-                  <div className="sender">{m.replyTo.senderId === me.id ? "You" : (names.get(m.replyTo.senderId) ?? "Someone")}</div>
-                  <div className="quote-body">{m.replyTo.deleted ? <em>Deleted message</em> : m.replyTo.body}</div>
-                </div>
-              )}
-              {!m.deleted && m.attachments.length > 0 && <Attachments items={m.attachments} />}
-              {m.deleted ? (
-                <div className="deleted">{mine ? "You deleted this message" : "This message was deleted"}</div>
-              ) : (
-                m.body && <div>{m.body}</div>
-              )}
-              <div className="meta">
-                {m.editedAt && !m.deleted && <span title={`Edited ${time(m.editedAt)}`}>edited · </span>}
-                {time(m.createdAt)}
-                {mine && m.status === "pending" && <span title="Sending"> · sending…</span>}
-                {mine &&
-                  !m.status &&
-                  (() => {
-                    const t = ticks(m.id);
-                    return (
-                      <span className={`ticks ${t.cls}`} title={t.label} aria-label={t.label}>
-                        {" "}
-                        {t.mark}
+            )}
+            {(() => {
+              if (m.kind === "system") {
+                return (
+                  <div key={m.id} className="system-message" role="note">
+                    {m.body}
+                  </div>
+                );
+              }
+              const mine = m.senderId === me.id;
+              return (
+                <div
+                  key={m.id}
+                  id={`msg-${m.id}`}
+                  className={`bubble ${mine ? "mine" : ""} ${m.status ?? ""} ${flash === m.id ? "flash" : ""} ${selected === m.id ? "selected" : ""}`}
+                  onClick={(e) => {
+                    // On touch screens there's no hover: a tap on the bubble shows its actions.
+                    if ((e.target as Element).closest("a, button")) return;
+                    setSelected((id) => (id === m.id ? null : m.id));
+                  }}
+                >
+                  {!mine && chat.kind === "group" && (
+                    <div
+                      className="sender"
+                      style={{ ["--hue" as string]: hueOf(m.senderId) }}
+                    >
+                      {names.get(m.senderId)}
+                    </div>
+                  )}
+                  {m.replyTo && !m.deleted && (
+                    <div className="quote">
+                      <div className="sender">
+                        {m.replyTo.senderId === me.id
+                          ? "You"
+                          : (names.get(m.replyTo.senderId) ?? "Someone")}
+                      </div>
+                      <div className="quote-body">
+                        {m.replyTo.deleted ? (
+                          <em>Deleted message</em>
+                        ) : (
+                          m.replyTo.body
+                        )}
+                      </div>
+                    </div>
+                  )}
+                  {!m.deleted && m.attachments.length > 0 && (
+                    <Attachments items={m.attachments} />
+                  )}
+                  {m.deleted ? (
+                    <div className="deleted">
+                      {mine
+                        ? "You deleted this message"
+                        : "This message was deleted"}
+                    </div>
+                  ) : (
+                    m.body && <div>{m.body}</div>
+                  )}
+                  <div className="meta">
+                    {m.editedAt && !m.deleted && (
+                      <span title={`Edited ${time(m.editedAt)}`}>
+                        edited ·{" "}
                       </span>
-                    );
-                  })()}
-              </div>
-              {m.reactions.length > 0 && (
-                <div className="reactions">
-                  {m.reactions.map((r) => (
-                    <button
-                      key={r.emoji}
-                      type="button"
-                      className={`reaction ${r.userIds.includes(me.id) ? "mine" : ""}`}
-                      title={r.userIds.map((id) => (id === me.id ? "You" : names.get(id))).join(", ")}
-                      onClick={() => onReact(m, r.emoji)}
-                    >
-                      {r.emoji} {r.userIds.length > 1 ? r.userIds.length : ""}
-                    </button>
-                  ))}
-                </div>
-              )}
-              {!m.status && !m.deleted && (
-                <div className="bubble-actions">
-                  <button
-                    type="button"
-                    className="link tiny"
-                    aria-label="Reply"
-                    onClick={() => {
-                      if (editing) {
-                        setEditing(null);
-                        setDraft("");
-                      }
-                      setReplyTo(m);
-                      inputRef.current?.focus();
-                    }}
-                  >
-                    ↩ Reply
-                  </button>
-                  <button
-                    type="button"
-                    className="link tiny"
-                    aria-label="React"
-                    aria-expanded={picking === m.id}
-                    onClick={() => setPicking((id) => (id === m.id ? null : m.id))}
-                  >
-                    ☺ React
-                  </button>
-                  {mine && age(m) < EDIT_WINDOW_MS && (
-                    <button type="button" className="link tiny" aria-label="Edit" onClick={() => startEdit(m)}>
-                      ✎ Edit
+                    )}
+                    {time(m.createdAt)}
+                    {mine && m.status === "pending" && (
+                      <span title="Sending"> · sending…</span>
+                    )}
+                    {mine &&
+                      !m.status &&
+                      (() => {
+                        const t = ticks(m.id);
+                        return (
+                          <span
+                            className={`ticks ${t.cls}`}
+                            title={t.label}
+                            aria-label={t.label}
+                          >
+                            {" "}
+                            {t.mark}
+                          </span>
+                        );
+                      })()}
+                  </div>
+                  {m.reactions.length > 0 && (
+                    <div className="reactions">
+                      {m.reactions.map((r) => (
+                        <button
+                          key={r.emoji}
+                          type="button"
+                          className={`reaction ${r.userIds.includes(me.id) ? "mine" : ""}`}
+                          title={r.userIds
+                            .map((id) => (id === me.id ? "You" : names.get(id)))
+                            .join(", ")}
+                          onClick={() => onReact(m, r.emoji)}
+                        >
+                          {r.emoji}{" "}
+                          {r.userIds.length > 1 ? r.userIds.length : ""}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {!m.status && !m.deleted && (
+                    <div className="bubble-actions">
+                      <button
+                        type="button"
+                        className="link tiny"
+                        aria-label="Reply"
+                        onClick={() => {
+                          if (editing) {
+                            setEditing(null);
+                            setDraft("");
+                          }
+                          setReplyTo(m);
+                          inputRef.current?.focus();
+                        }}
+                      >
+                        ↩ Reply
+                      </button>
+                      <button
+                        type="button"
+                        className="link tiny"
+                        aria-label="React"
+                        aria-expanded={picking === m.id}
+                        onClick={() =>
+                          setPicking((id) => (id === m.id ? null : m.id))
+                        }
+                      >
+                        ☺ React
+                      </button>
+                      {mine && age(m) < EDIT_WINDOW_MS && (
+                        <button
+                          type="button"
+                          className="link tiny"
+                          aria-label="Edit"
+                          onClick={() => startEdit(m)}
+                        >
+                          ✎ Edit
+                        </button>
+                      )}
+                      {mine && age(m) < DELETE_WINDOW_MS && (
+                        <button
+                          type="button"
+                          className="link tiny danger"
+                          aria-label="Delete"
+                          onClick={() => void remove(m)}
+                        >
+                          Delete
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  {picking === m.id && (
+                    <div className="emoji-picker" role="menu">
+                      {QUICK_REACTIONS.map((emoji) => (
+                        <button
+                          key={emoji}
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            onReact(m, emoji);
+                            setPicking(null);
+                          }}
+                        >
+                          {emoji}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {m.status === "failed" && (
+                    <button className="retry" onClick={() => onRetry(m)}>
+                      Not sent. Tap to retry
                     </button>
                   )}
-                  {mine && age(m) < DELETE_WINDOW_MS && (
-                    <button type="button" className="link tiny danger" aria-label="Delete" onClick={() => void remove(m)}>
-                      Delete
-                    </button>
-                  )}
                 </div>
-              )}
-              {picking === m.id && (
-                <div className="emoji-picker" role="menu">
-                  {QUICK_REACTIONS.map((emoji) => (
-                    <button
-                      key={emoji}
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        onReact(m, emoji);
-                        setPicking(null);
-                      }}
-                    >
-                      {emoji}
-                    </button>
-                  ))}
-                </div>
-              )}
-              {m.status === "failed" && (
-                <button className="retry" onClick={() => onRetry(m)}>
-                  Not sent. Tap to retry
-                </button>
-              )}
-            </div>
-          );
-        })}
+              );
+            })()}
+          </Fragment>
+        ))}
         <div ref={bottom} />
       </div>
-      {canSuggest && (
-        <div className="suggestions">
-          {!shownReplies && (
-            <button type="button" className="chip" onClick={() => void suggestReplies()}>
-              ✨ Suggest replies
-            </button>
-          )}
-          {shownReplies?.state === "loading" && <span className="muted small">Thinking of replies…</span>}
-          {shownReplies?.state === "error" && <span className="error small">Couldn't suggest replies right now.</span>}
-          {shownReplies?.state === "done" && shownReplies.items.length === 0 && (
-            <span className="muted small">No suggestions for this one.</span>
-          )}
-          {shownReplies?.state === "done" &&
-            shownReplies.items.map((text) => (
-              <button type="button" key={text} className="chip" onClick={() => pickSuggestion(text)}>
-                {text}
-              </button>
-            ))}
-        </div>
-      )}
-      {changeError && <div className="error small composer-error">{changeError}</div>}
-      {editing && (
-        <div className="replying">
-          <div className="quote">
-            <div className="sender">Editing your message</div>
-            <div className="quote-body">{editing.body}</div>
-          </div>
-          <button
-            type="button"
-            className="link"
-            aria-label="Cancel edit"
-            onClick={() => {
-              setEditing(null);
-              setDraft("");
-              setChangeError(null);
-            }}
-          >
-            ×
-          </button>
-        </div>
-      )}
-      {replyTo && (
-        <div className="replying">
-          <div className="quote">
-            <div className="sender">Replying to {replyTo.senderId === me.id ? "yourself" : names.get(replyTo.senderId)}</div>
-            <div className="quote-body">{replyTo.body}</div>
-          </div>
-          <button type="button" className="link" aria-label="Cancel reply" onClick={() => setReplyTo(null)}>
-            ×
-          </button>
-        </div>
-      )}
-      {files.length > 0 && (
-        <div className="pending-files">
-          {files.map((f) => (
-            <div key={f.key} className={`pending-file ${f.status}`} title={f.error ?? f.file.name}>
-              {f.preview ? <img src={f.preview} alt="" /> : <span className="file-icon">📄</span>}
-              <span className="tiny">{f.status === "uploading" ? "Uploading…" : f.status === "failed" ? f.error : f.file.name}</span>
+      <div className="composer-area">
+        {canSuggest && (
+          <div className="suggestions">
+            {!shownReplies && (
               <button
                 type="button"
-                className="link tiny"
-                aria-label={`Remove ${f.file.name}`}
-                onClick={() => setFiles((all) => all.filter((x) => x.key !== f.key))}
+                className="chip"
+                onClick={() => void suggestReplies()}
               >
-                ×
+                ✨ Suggest replies
               </button>
+            )}
+            {shownReplies?.state === "loading" && (
+              <span className="muted small">Thinking of replies…</span>
+            )}
+            {shownReplies?.state === "error" && (
+              <span className="error small">
+                Couldn't suggest replies right now.
+              </span>
+            )}
+            {shownReplies?.state === "done" &&
+              shownReplies.items.length === 0 && (
+                <span className="muted small">
+                  No suggestions for this one.
+                </span>
+              )}
+            {shownReplies?.state === "done" &&
+              shownReplies.items.map((text) => (
+                <button
+                  type="button"
+                  key={text}
+                  className="chip"
+                  onClick={() => pickSuggestion(text)}
+                >
+                  {text}
+                </button>
+              ))}
+          </div>
+        )}
+        {changeError && (
+          <div className="error small composer-error">{changeError}</div>
+        )}
+        {editing && (
+          <div className="replying">
+            <div className="quote">
+              <div className="sender">Editing your message</div>
+              <div className="quote-body">{editing.body}</div>
             </div>
-          ))}
-        </div>
-      )}
-      <input
-        ref={fileInput}
-        type="file"
-        multiple
-        hidden
-        accept={ATTACHMENT_TYPES.join(",")}
-        onChange={(e) => {
-          if (e.target.files) addFiles(e.target.files);
-          e.target.value = "";
-        }}
-      />
-      {chat.canSend ? (
-        <form
-          className="composer"
-          onSubmit={send}
-          onDragOver={(e) => e.preventDefault()}
-          onDrop={(e) => {
-            e.preventDefault();
-            if (!editing && e.dataTransfer.files.length) addFiles(e.dataTransfer.files);
+            <button
+              type="button"
+              className="link"
+              aria-label="Cancel edit"
+              onClick={() => {
+                setEditing(null);
+                setDraft("");
+                setChangeError(null);
+              }}
+            >
+              ×
+            </button>
+          </div>
+        )}
+        {replyTo && (
+          <div className="replying">
+            <div className="quote">
+              <div className="sender">
+                Replying to{" "}
+                {replyTo.senderId === me.id
+                  ? "yourself"
+                  : names.get(replyTo.senderId)}
+              </div>
+              <div className="quote-body">{replyTo.body}</div>
+            </div>
+            <button
+              type="button"
+              className="link"
+              aria-label="Cancel reply"
+              onClick={() => setReplyTo(null)}
+            >
+              ×
+            </button>
+          </div>
+        )}
+        {files.length > 0 && (
+          <div className="pending-files">
+            {files.map((f) => (
+              <div
+                key={f.key}
+                className={`pending-file ${f.status}`}
+                title={f.error ?? f.file.name}
+              >
+                {f.preview ? (
+                  <img src={f.preview} alt="" />
+                ) : (
+                  <span className="file-icon">📄</span>
+                )}
+                <span className="tiny">
+                  {f.status === "uploading"
+                    ? "Uploading…"
+                    : f.status === "failed"
+                      ? f.error
+                      : f.file.name}
+                </span>
+                <button
+                  type="button"
+                  className="link tiny"
+                  aria-label={`Remove ${f.file.name}`}
+                  onClick={() =>
+                    setFiles((all) => all.filter((x) => x.key !== f.key))
+                  }
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+        <input
+          ref={fileInput}
+          type="file"
+          multiple
+          hidden
+          accept={ATTACHMENT_TYPES.join(",")}
+          onChange={(e) => {
+            if (e.target.files) addFiles(e.target.files);
+            e.target.value = "";
           }}
-        >
-          {!editing && (
-            <>
-              <button type="button" className="attach" aria-label="Attach photos or files" onClick={() => fileInput.current?.click()}>
-                📎
-              </button>
-            </>
-          )}
-          <input
-            ref={inputRef}
-            value={draft}
-            onChange={(e) => edit(e.target.value)}
-            onPaste={(e) => {
-              if (!editing && e.clipboardData.files.length) {
-                e.preventDefault();
-                addFiles(e.clipboardData.files);
-              }
+        />
+        {chat.canSend ? (
+          <form
+            className="composer"
+            onSubmit={send}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              if (!editing && e.dataTransfer.files.length)
+                addFiles(e.dataTransfer.files);
             }}
-            placeholder={ready.length ? "Add a caption" : "Type a message"}
-            maxLength={4000}
-          />
-          <button disabled={uploading || (!draft.trim() && (!!editing || !ready.length))}>{editing ? "Save" : "Send"}</button>
-        </form>
-      ) : (
-        <div className="composer blocked-note small">
-          {chat.blockedByYou && other ? (
-            <>
-              You blocked {other.displayName}.{" "}
-              <button className="link small" onClick={() => void api.unblock(other.id)}>
-                Unblock
-              </button>
-            </>
-          ) : (
-            "You can't send messages in this chat."
-          )}
-        </div>
-      )}
+          >
+            {!editing && (
+              <>
+                <button
+                  type="button"
+                  className="attach"
+                  aria-label="Attach photos or files"
+                  onClick={() => fileInput.current?.click()}
+                >
+                  📎
+                </button>
+              </>
+            )}
+            <input
+              ref={inputRef}
+              value={draft}
+              onChange={(e) => edit(e.target.value)}
+              onPaste={(e) => {
+                if (!editing && e.clipboardData.files.length) {
+                  e.preventDefault();
+                  addFiles(e.clipboardData.files);
+                }
+              }}
+              placeholder={ready.length ? "Add a caption" : "Type a message"}
+              maxLength={4000}
+            />
+            <button
+              disabled={
+                uploading || (!draft.trim() && (!!editing || !ready.length))
+              }
+            >
+              {editing ? "Save" : "Send"}
+            </button>
+          </form>
+        ) : (
+          <div className="composer blocked-note small">
+            {chat.blockedByYou && other ? (
+              <>
+                You blocked {other.displayName}.{" "}
+                <button
+                  className="link small"
+                  onClick={() => void api.unblock(other.id)}
+                >
+                  Unblock
+                </button>
+              </>
+            ) : (
+              "You can't send messages in this chat."
+            )}
+          </div>
+        )}
+      </div>
     </section>
   );
 }

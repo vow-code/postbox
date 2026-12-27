@@ -93,6 +93,20 @@ export const ReceiptBody = z
   .refine((b) => b.deliveredUpTo || b.readUpTo, "Send deliveredUpTo or readUpTo");
 export type ReceiptBody = z.infer<typeof ReceiptBody>;
 
+export const SyncQuery = z.object({
+  /** Newest message id the client already has; omit to get the most recent messages. */
+  since: z.string().max(64).optional(),
+  limit: z.coerce.number().int().min(1).max(500).default(200),
+});
+export type SyncQuery = z.infer<typeof SyncQuery>;
+
+/** Everything that happened in your chats after `since`, oldest first. */
+export interface SyncResponse {
+  messages: MessageDto[];
+  /** More messages are waiting: call again with since = the last id here. */
+  hasMore: boolean;
+}
+
 export const ListMessagesQuery = z.object({
   /** Return messages created before this message id (for scrolling back). */
   before: z.string().optional(),
@@ -142,6 +156,8 @@ export interface ChatDto {
   createdAt: string;
   /** One entry per member, used to show ✓✓ and read ticks. */
   receipts: ReceiptDto[];
+  /** Messages from others after your read marker. */
+  unreadCount: number;
 }
 
 /** Signing in sets an httpOnly session cookie; the body only carries the user. */

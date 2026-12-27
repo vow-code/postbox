@@ -176,6 +176,18 @@ export class MemoryStore implements Store {
     return { ...next };
   }
 
+  async countUnread(chatId: string, userId: string, readUpTo: string | null) {
+    return (this.messages.get(chatId) ?? []).filter((m) => m.senderId !== userId && (!readUpTo || m.id > readUpTo))
+      .length;
+  }
+
+  async listMessagesSince(userId: string, since: string | undefined, limit: number) {
+    const all = [...(this.chatsByUser.get(userId) ?? [])].flatMap((chatId) => this.messages.get(chatId) ?? []);
+    const newer = since ? all.filter((m) => m.id > since) : all;
+    newer.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    return since ? newer.slice(0, limit) : newer.slice(-limit);
+  }
+
   async findMessage(chatId: string, messageId: string) {
     return (this.messages.get(chatId) ?? []).find((m) => m.id === messageId) ?? null;
   }

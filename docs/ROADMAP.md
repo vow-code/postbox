@@ -17,7 +17,7 @@ The hard problem every messenger has to solve, and a strong interview story.
 
 - [x] **Day 7** Client message ids and idempotent sends (a unique index on sender and client id), so a retry never creates a duplicate or a second delivery. Optimistic UI with sending, sent and failed states, automatic retries with backoff, and tap to retry.
 - [x] **Day 8** Delivery and read receipts (✓ sent, ✓✓ delivered, blue ✓✓ read), stored as two cursors per member rather than a row per message per reader, so marking a backlog read is one update.
-- [ ] **Day 9** Offline catch-up: on reconnect the client asks for everything since its last seen message, so nothing is lost while offline. Unread counts per chat.
+- [x] **Day 9** Offline catch-up: on reconnect the client refreshes its chats and pages through `GET /api/sync?since=` for everything after the newest message it saw, so nothing is lost while offline. Unread counts per chat, badges, and the count in the tab title.
 - [ ] **Day 10** Typing indicators and presence (online, last seen), plus tests that simulate flaky connections.
 
 ## Phase 3: AI catch-up assistant (days 11 to 13)

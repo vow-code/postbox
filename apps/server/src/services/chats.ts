@@ -160,6 +160,18 @@ export class ChatService {
     return receipt;
   }
 
+  /**
+   * Catch-up after being offline: every message in the user's chats after
+   * `since`, oldest first, in pages. Fetching one extra row tells us whether
+   * there's another page without a separate count query.
+   */
+  async sync(me: User, since: string | undefined, limit: number) {
+    const rows = await this.store.listMessagesSince(me.id, since, limit + 1);
+    const hasMore = Boolean(since) && rows.length > limit;
+    const page = since ? rows.slice(0, limit) : rows.slice(-limit);
+    return { messages: page.map(toMessageDto), hasMore };
+  }
+
   private async requireMember(chatId: string, userId: string) {
     const chat = await this.store.findChatById(chatId);
     // Same answer for "doesn't exist" and "not yours", so ids can't be probed.
@@ -180,6 +192,7 @@ export class ChatService {
       (u): u is User => Boolean(u),
     );
     const last = await this.store.lastMessage(chat.id);
+    const receipts = await this.store.listReceipts(chat.id);
     const other = members.find((m) => m.id !== viewerId);
     const title = chat.kind === "group" ? (chat.name ?? "Group") : (other?.displayName ?? "Chat");
     return {
@@ -189,7 +202,8 @@ export class ChatService {
       members: members.map((m) => toUserDto(m, viewerId)),
       lastMessage: last ? toMessageDto(last) : null,
       createdAt: chat.createdAt.toISOString(),
-      receipts: await this.store.listReceipts(chat.id),
+      receipts,
+      unreadCount: await this.store.countUnread(chat.id, viewerId, receipts.find((r) => r.userId === viewerId)?.readUpTo ?? null),
     };
   }
 }

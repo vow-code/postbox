@@ -1,4 +1,12 @@
-import { CreateChatBody, ListMessagesQuery, ReceiptBody, SendMessageBody, parseRecipient } from "@postbox/shared";
+import {
+  CreateChatBody,
+  ListMessagesQuery,
+  ReceiptBody,
+  SendMessageBody,
+  type SyncResponse,
+  SyncQuery,
+  parseRecipient,
+} from "@postbox/shared";
 import type { FastifyInstance } from "fastify";
 import type { AppContext } from "../context.js";
 import { HttpError } from "../errors.js";
@@ -38,5 +46,11 @@ export async function chatRoutes(app: FastifyInstance, ctx: AppContext) {
   app.post<{ Params: { id: string } }>("/api/chats/:id/receipts", auth, async (req) => {
     const body = parse(ReceiptBody, req.body);
     return ctx.chats.markReceipts(req.user!, req.params.id, body);
+  });
+
+  /** Offline catch-up: messages in all your chats after `since`. */
+  app.get("/api/sync", auth, async (req): Promise<SyncResponse> => {
+    const { since, limit } = parse(SyncQuery, req.query);
+    return ctx.chats.sync(req.user!, since, limit);
   });
 }

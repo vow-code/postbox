@@ -1,4 +1,4 @@
-import type { AuthResponse, ChatDto, ServerEvent, UserDto } from "@postbox/shared";
+import type { AuthResponse, ChatDto, MessageDto, ServerEvent, UserDto } from "@postbox/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, connectRealtime } from "./api";
 import { type LocalMessage, mergeHistory, newClientId, pendingMessage, reconcile, setStatus, withRetry } from "./outbox";
@@ -52,6 +52,15 @@ function Messenger({
   const [showSettings, setShowSettings] = useState(false);
   const [online, setOnline] = useState(false);
 
+  // Values the realtime handlers read without re-subscribing.
+  const activeRef = useRef<string | null>(null);
+  activeRef.current = activeId;
+  const lastSeen = useRef<string | undefined>(undefined);
+  const counted = useRef(new Set<string>()); // message ids already added to unread counts
+  const saw = (id: string) => {
+    if (!lastSeen.current || id > lastSeen.current) lastSeen.current = id;
+  };
+
   const upsertChat = useCallback((chat: ChatDto) => {
     setChats((list) => [chat, ...list.filter((c) => c.id !== chat.id)]);
   }, []);
@@ -65,6 +74,7 @@ function Messenger({
         // Opening the app means the latest messages reached this device.
         for (const c of list) {
           const last = c.lastMessage;
+          if (last) saw(last.id);
           const mine = c.receipts.find((r) => r.userId === me.id);
           if (last && last.senderId !== me.id && (!mine?.deliveredUpTo || mine.deliveredUpTo < last.id)) {
             void api.receipts(c.id, { deliveredUpTo: last.id }).catch(() => {});
@@ -97,36 +107,80 @@ function Messenger({
           ),
         );
       }
-      if (e.type === "message.created") {
-        const m = e.message;
-        // It reached this device: tell the sender (✓✓).
-        if (m.senderId !== me.id) void api.receipts(m.chatId, { deliveredUpTo: m.id }).catch(() => {});
-        setMessages((all) => {
-          const list = all[m.chatId];
-          if (!list) return all; // not opened yet; history loads when it is
-          return { ...all, [m.chatId]: reconcile(list, m) };
-        });
-        setChats((list) => {
-          const chat = list.find((c) => c.id === m.chatId);
-          if (!chat) {
-            void api.chats().then(setChats); // a chat we haven't seen yet
-            return list;
-          }
-          return [{ ...chat, lastMessage: m }, ...list.filter((c) => c.id !== m.chatId)];
-        });
+      if (e.type === "message.created") applyMessage(e.message);
+      if (e.type === "hello" && wasOffline) void catchUp();
+    };
+
+    /** One new message, from the socket or from catch-up after being offline. */
+    const applyMessage = (m: MessageDto) => {
+      saw(m.id);
+      // It reached this device: tell the sender (✓✓).
+      if (m.senderId !== me.id) void api.receipts(m.chatId, { deliveredUpTo: m.id }).catch(() => {});
+      const firstTime = !counted.current.has(m.id);
+      counted.current.add(m.id);
+      setMessages((all) => {
+        const list = all[m.chatId];
+        if (!list) return all; // not opened yet; history loads when it is
+        return { ...all, [m.chatId]: reconcile(list, m) };
+      });
+      setChats((list) => {
+        const chat = list.find((c) => c.id === m.chatId);
+        if (!chat) {
+          void api.chats().then(setChats); // a chat we haven't seen yet
+          return list;
+        }
+        const reading = activeRef.current === m.chatId && document.visibilityState === "visible";
+        const unreadCount = m.senderId !== me.id && !reading && firstTime ? chat.unreadCount + 1 : chat.unreadCount;
+        const lastMessage = !chat.lastMessage || m.id > chat.lastMessage.id ? m : chat.lastMessage;
+        return [{ ...chat, lastMessage, unreadCount }, ...list.filter((c) => c.id !== m.chatId)];
+      });
+    };
+
+    /**
+     * After a dropped connection: refresh the chat list (new chats, unread
+     * counts, receipts), then fetch every message missed since the newest one
+     * this device saw, page by page, into the chats that are open.
+     */
+    let wasOffline = false;
+    const catchUp = async () => {
+      wasOffline = false;
+      try {
+        setChats(await api.chats());
+        let since = lastSeen.current;
+        for (let page = 0; page < 20; page++) {
+          const { messages: missed, hasMore } = await api.sync(since);
+          missed.forEach((m) => {
+            saw(m.id);
+            setMessages((all) => (all[m.chatId] ? { ...all, [m.chatId]: reconcile(all[m.chatId]!, m) } : all));
+            if (m.senderId !== me.id) void api.receipts(m.chatId, { deliveredUpTo: m.id }).catch(() => {});
+          });
+          if (!hasMore || !missed.length) break;
+          since = missed.at(-1)!.id;
+        }
+      } catch {
+        // The next reconnect tries again.
       }
     };
-    return connectRealtime(onEvent, setOnline, onSignedOut);
+
+    return connectRealtime(
+      onEvent,
+      (isOnline) => {
+        if (!isOnline) wasOffline = true;
+        setOnline(isOnline);
+      },
+      onSignedOut,
+    );
   }, [me.id, onMeChanged, onSignedOut, upsertChat]);
 
   // Load history when a chat is opened for the first time.
   useEffect(() => {
     if (!activeId || loaded.current.has(activeId)) return;
     loaded.current.add(activeId);
-    void api.messages(activeId).then((history) =>
+    void api.messages(activeId).then((history) => {
+      history.forEach((m) => saw(m.id));
       // Keep anything sent while history was loading.
-      setMessages((all) => ({ ...all, [activeId]: mergeHistory(history, all[activeId] ?? []) })),
-    );
+      setMessages((all) => ({ ...all, [activeId]: mergeHistory(history, all[activeId] ?? []) }));
+    });
   }, [activeId]);
 
   /**
@@ -167,8 +221,15 @@ function Messenger({
   useEffect(() => {
     if (!activeId || !visible || !newestSaved) return;
     if (myReadUpTo && myReadUpTo >= newestSaved) return;
+    setChats((list) => list.map((c) => (c.id === activeId ? { ...c, unreadCount: 0 } : c)));
     void api.receipts(activeId, { readUpTo: newestSaved }).catch(() => {});
   }, [activeId, visible, newestSaved, myReadUpTo]);
+
+  // Unread total in the tab title, like other messengers.
+  const totalUnread = chats.reduce((n, c) => n + c.unreadCount, 0);
+  useEffect(() => {
+    document.title = totalUnread ? `(${totalUnread}) Postbox` : "Postbox · chat without phone numbers";
+  }, [totalUnread]);
 
   return (
     <div className={`app ${active || composing || showSettings ? "has-main" : ""}`}>
@@ -201,7 +262,10 @@ function Messenger({
                 className={c.id === activeId ? "active" : ""}
                 onClick={() => (setActiveId(c.id), setComposing(false), setShowSettings(false))}
               >
-                <strong>{c.title}</strong>
+                <span className="row spread">
+                  <strong>{c.title}</strong>
+                  {c.unreadCount > 0 && <span className="unread">{c.unreadCount}</span>}
+                </span>
                 <span className="muted small">{c.lastMessage?.body ?? (c.kind === "group" ? "Group created" : "New chat")}</span>
               </button>
             </li>

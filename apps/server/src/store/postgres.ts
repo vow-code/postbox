@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, lt, ne, sql } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import * as schema from "../db/schema.js";
 import { newId } from "../ids.js";
@@ -200,6 +200,32 @@ export class PostgresStore implements Store {
       .returning({ userId: chatMembers.userId, deliveredUpTo: chatMembers.deliveredUpTo, readUpTo: chatMembers.readUpTo });
     if (!row) throw new Error(`${userId} is not in ${chatId}`);
     return row;
+  }
+
+  async countUnread(chatId: string, userId: string, readUpTo: string | null) {
+    const conditions = [eq(messages.chatId, chatId), ne(messages.senderId, userId)];
+    if (readUpTo) conditions.push(gt(messages.id, readUpTo));
+    const [row] = await this.db.select({ n: count() }).from(messages).where(and(...conditions));
+    return Number(row?.n ?? 0);
+  }
+
+  async listMessagesSince(userId: string, since: string | undefined, limit: number) {
+    const mine = this.db.select({ chatId: chatMembers.chatId }).from(chatMembers).where(eq(chatMembers.userId, userId));
+    if (since) {
+      return this.db
+        .select()
+        .from(messages)
+        .where(and(inArray(messages.chatId, mine), gt(messages.id, since)))
+        .orderBy(asc(messages.id))
+        .limit(limit);
+    }
+    const rows = await this.db
+      .select()
+      .from(messages)
+      .where(inArray(messages.chatId, mine))
+      .orderBy(desc(messages.id))
+      .limit(limit);
+    return rows.reverse();
   }
 
   async findMessage(chatId: string, messageId: string) {

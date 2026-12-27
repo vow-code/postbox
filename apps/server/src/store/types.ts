@@ -100,6 +100,10 @@ export interface Store {
    */
   advanceReceipt(chatId: string, userId: string, upTo: { delivered?: string; read?: string }): Promise<Receipt>;
   findMessage(chatId: string, messageId: string): Promise<Message | null>;
+  /** Messages from others in the chat with id > readUpTo. */
+  countUnread(chatId: string, userId: string, readUpTo: string | null): Promise<number>;
+  /** Messages in any of the user's chats with id > since, oldest first. */
+  listMessagesSince(userId: string, since: string | undefined, limit: number): Promise<Message[]>;
 
   // messages
   /**

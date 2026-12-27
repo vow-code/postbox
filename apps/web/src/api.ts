@@ -6,6 +6,7 @@ import type {
   ReceiptDto,
   ServerEvent,
   SessionDto,
+  SyncResponse,
   UserDto,
 } from "@postbox/shared";
 
@@ -52,6 +53,7 @@ export const api = {
     call<MessageDto[]>("GET", `/api/chats/${chatId}/messages${before ? `?before=${before}` : ""}`),
   send: (chatId: string, body: string, clientId: string) =>
     call<MessageDto>("POST", `/api/chats/${chatId}/messages`, { body, clientId }),
+  sync: (since?: string) => call<SyncResponse>("GET", `/api/sync${since ? `?since=${encodeURIComponent(since)}` : ""}`),
   receipts: (chatId: string, upTo: { deliveredUpTo?: string; readUpTo?: string }) =>
     call<ReceiptDto>("POST", `/api/chats/${chatId}/receipts`, upTo),
   outbox: () => call<OutboxEntry[]>("GET", "/api/dev/outbox"),

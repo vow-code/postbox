@@ -2,9 +2,9 @@ import { and, asc, count, desc, eq, getTableColumns, gt, inArray, isNotNull, isN
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import * as schema from "../db/schema.js";
 import { newId } from "../ids.js";
-import type { Attachment, Chat, LoginCode, Message, Receipt, Report, Session, Store, User } from "./types.js";
+import type { Attachment, Chat, PushSubscription, LoginCode, Message, Receipt, Report, Session, Store, User } from "./types.js";
 
-const { users, loginCodes, chats, chatMembers, messages, sessions, messageReactions, blocks, reports, attachments, attachmentBlobs } =
+const { users, loginCodes, chats, chatMembers, messages, sessions, messageReactions, blocks, reports, attachments, attachmentBlobs, pushSubscriptions } =
   schema;
 
 /** Works with any Drizzle Postgres driver: node-postgres in production, PGlite locally and in tests. */
@@ -97,6 +97,27 @@ export class PostgresStore implements Store {
       .where(eq(chatMembers.chatId, chatId))
       .orderBy(asc(chatMembers.joinedAt), asc(chatMembers.userId));
     return { ids: rows.map((r) => r.userId), blockers: rows.filter((r) => r.blocks).map((r) => r.userId) };
+  }
+
+  async savePushSubscription(sub: PushSubscription) {
+    await this.db
+      .insert(pushSubscriptions)
+      .values(sub)
+      .onConflictDoUpdate({ target: pushSubscriptions.endpoint, set: { userId: sub.userId, p256dh: sub.p256dh, auth: sub.auth } });
+  }
+
+  async deletePushSubscription(endpoint: string, userId?: string) {
+    await this.db
+      .delete(pushSubscriptions)
+      .where(and(eq(pushSubscriptions.endpoint, endpoint), userId ? eq(pushSubscriptions.userId, userId) : undefined));
+  }
+
+  async listPushSubscriptions(userIds: string[]) {
+    if (!userIds.length) return [];
+    return this.db
+      .select({ endpoint: pushSubscriptions.endpoint, userId: pushSubscriptions.userId, p256dh: pushSubscriptions.p256dh, auth: pushSubscriptions.auth })
+      .from(pushSubscriptions)
+      .where(inArray(pushSubscriptions.userId, userIds));
   }
 
   async createAttachment(a: Attachment) {

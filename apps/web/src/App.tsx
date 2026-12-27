@@ -47,7 +47,21 @@ function Messenger({
   onSignedOut: () => void;
 }) {
   const [chats, setChats] = useState<ChatDto[]>([]);
-  const [activeId, setActiveId] = useState<string | null>(null);
+  // A notification opens the app at /?chat=<id>; start there, then tidy the address.
+  const [activeId, setActiveId] = useState<string | null>(() => new URLSearchParams(location.search).get("chat"));
+  useEffect(() => {
+    if (new URLSearchParams(location.search).has("chat")) history.replaceState(null, "", location.pathname);
+    // A notification tapped while the app is already open.
+    const onMessage = (e: MessageEvent) => {
+      if (e.data?.type === "open-chat" && typeof e.data.chatId === "string") {
+        setActiveId(e.data.chatId);
+        setComposing(false);
+        setShowSettings(false);
+      }
+    };
+    navigator.serviceWorker?.addEventListener("message", onMessage);
+    return () => navigator.serviceWorker?.removeEventListener("message", onMessage);
+  }, []);
   const [messages, setMessages] = useState<Record<string, LocalMessage[]>>({});
   const messagesRef = useRef(messages);
   messagesRef.current = messages;

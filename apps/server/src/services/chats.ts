@@ -6,6 +6,7 @@ import { inviteEmail } from "../mail/templates.js";
 import { newId } from "../ids.js";
 import type { Hub } from "../realtime/hub.js";
 import { DatabaseStorage, type FileStorage } from "../files/storage.js";
+import { type PushService, messagePayload } from "../push/push.js";
 import type { Attachment, Chat, Message, Reaction, Report, Store, User } from "../store/types.js";
 import { toUserDto } from "./auth.js";
 
@@ -142,7 +143,27 @@ export class ChatService {
     private hub: Hub,
     private invites?: InviteOptions,
     private files: FileStorage = new DatabaseStorage(store),
+    private push?: PushService,
   ) {}
+
+  /**
+   * Notifies people who aren't connected, after the send has been answered.
+   * Looks up the chat only if someone actually has a device to notify.
+   */
+  private async notifyOffline(me: User, members: string[], message: MessageDto) {
+    if (!this.push) return;
+    try {
+      await this.push.notifyLazily(
+        members.filter((id) => id !== me.id),
+        async () => {
+          const chat = await this.store.findChatById(message.chatId);
+          return messagePayload(message, me.displayName, { kind: chat?.kind ?? "direct", name: chat?.name ?? null });
+        },
+      );
+    } catch (err) {
+      this.invites?.log?.("push failed", err);
+    }
+  }
 
   /**
    * Starts a chat with people by @username or email. Emails that have no account
@@ -268,7 +289,10 @@ export class ChatService {
     if (created && files.length) await this.store.attachToMessage(files.map((f) => f.id), message.id, me.id, chatId);
     const attached = files.length ? await this.store.listAttachments([message.id]) : [];
     const dto = toMessageDto(message, quoted, [], attached);
-    if (created) this.hub.sendTo(members, { type: "message.created", message: dto });
+    if (created) {
+      this.hub.sendTo(members, { type: "message.created", message: dto });
+      void this.notifyOffline(me, members, dto);
+    }
     return { message: dto, created };
   }
 

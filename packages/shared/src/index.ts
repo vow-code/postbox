@@ -67,6 +67,12 @@ export const WhoCanMessage = z.enum(["everyone", "contacts"]);
 export type WhoCanMessage = z.infer<typeof WhoCanMessage>;
 export const PrivacySettingsBody = z.object({ whoCanMessage: WhoCanMessage });
 
+/** A browser's Web Push subscription (what PushManager.subscribe returns, as JSON). */
+export const PushSubscriptionBody = z.object({
+  endpoint: z.url({ protocol: /^https$/ }).max(1000),
+  keys: z.object({ p256dh: z.string().min(40).max(200), auth: z.string().min(16).max(100) }),
+});
+
 export const ReportReason = z.enum(["spam", "harassment", "impersonation", "other"]);
 export type ReportReason = z.infer<typeof ReportReason>;
 /** Report a person, optionally pointing at the chat it happened in. */

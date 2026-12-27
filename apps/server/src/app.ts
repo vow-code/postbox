@@ -36,6 +36,8 @@ import { CatchUpService } from "./services/catchup.js";
 import { DatabaseStorage, type FileStorage, S3Storage } from "./files/storage.js";
 import { ChatService } from "./services/chats.js";
 import { fileRoutes } from "./routes/files.js";
+import { PushService, type Sender, vapidKeys } from "./push/push.js";
+import { pushRoutes } from "./routes/push.js";
 import { SuggestService } from "./services/suggest.js";
 import { DigestService } from "./services/digest.js";
 import { Signer } from "./auth/signed.js";
@@ -43,6 +45,8 @@ import { MemoryStore } from "./store/memory.js";
 import type { Store } from "./store/types.js";
 
 export interface BuildOptions {
+  /** Tests replace the Web Push sender to see what would be sent. */
+  pushSender?: Sender;
   config: Config;
   store?: Store;
   mailer?: Mailer;
@@ -63,6 +67,7 @@ export async function buildApp({
   presenceGraceMs = 5000,
   llm,
   redisUrl: redisOverride,
+  pushSender,
 }: BuildOptions) {
   // Behind a host's proxy (Render, Railway) the client IP arrives in X-Forwarded-For.
   const app = Fastify({
@@ -141,6 +146,12 @@ export async function buildApp({
     registry = shared;
   }
   const presence = new PresenceService(store, hub, registry, presenceGraceMs, logError);
+  const vapid = vapidKeys(
+    config.JWT_SECRET,
+    config.VAPID_SUBJECT ?? (config.APP_URL.startsWith("https://") ? config.APP_URL : "mailto:postbox@example.com"),
+    { publicKey: config.VAPID_PUBLIC_KEY, privateKey: config.VAPID_PRIVATE_KEY },
+  );
+  const push = new PushService(store, registry, vapid, pushSender, logError);
   const signer = new Signer(config.JWT_SECRET);
   const replies = config.REPLY_DOMAIN ? new ReplyAddresses(signer, config.REPLY_DOMAIN) : null;
   app.addHook("onClose", async () => {
@@ -190,7 +201,8 @@ export async function buildApp({
     presence,
     typing: new TypingRelay(store, hub),
     auth: new AuthService(store, outbox, sessions, config.APP_URL, logError),
-    chats: new ChatService(store, hub, { mailer: outbox, appUrl: config.APP_URL, log: logError, reportsTo: config.REPORTS_EMAIL }, files),
+    chats: new ChatService(store, hub, { mailer: outbox, appUrl: config.APP_URL, log: logError, reportsTo: config.REPORTS_EMAIL }, files, push),
+    push,
     files,
     catchUp: ai ? new CatchUpService(store, ai, logError) : null,
     suggest: ai ? new SuggestService(store, ai, logError) : null,
@@ -253,6 +265,7 @@ export async function buildApp({
   await app.register(async (scope) => userRoutes(scope, ctx));
   await app.register(async (scope) => chatRoutes(scope, ctx));
   await app.register(async (scope) => fileRoutes(scope, ctx));
+  await app.register(async (scope) => pushRoutes(scope, ctx));
   await app.register(async (scope) => realtimeRoutes(scope, ctx));
   await app.register(async (scope) => digestRoutes(scope, ctx));
   if (replies && config.INBOUND_SECRET) {
@@ -270,7 +283,16 @@ export async function buildApp({
   // Default: apps/web/dist next to this server's dist folder.
   const webDist = resolve(config.WEB_DIST ?? resolve(import.meta.dirname, "../../web/dist"));
   if (existsSync(webDist)) {
-    await app.register(fastifyStatic, { root: webDist, wildcard: false });
+    await app.register(fastifyStatic, {
+      root: webDist,
+      wildcard: false,
+      setHeaders(res, path) {
+        // Built assets have content hashes in their names, so they never change.
+        if (path.includes("/assets/")) res.header("cache-control", "public, max-age=31536000, immutable");
+        // The page and the service worker must be checked every time, or updates never arrive.
+        else if (path.endsWith("index.html") || path.endsWith("sw.js")) res.header("cache-control", "no-cache");
+      },
+    });
     app.setNotFoundHandler((req, reply) => {
       if (req.url.startsWith("/api") || req.url.startsWith("/ws")) {
         return reply.code(404).send({ error: "Not found" });

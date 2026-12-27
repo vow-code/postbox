@@ -38,6 +38,9 @@ export const api = {
   setNotifications: (emailDigest: "off" | "hourly" | "daily") =>
     call<UserDto>("PUT", "/api/me/notifications", { emailDigest }),
   sessions: () => call<SessionDto[]>("GET", "/api/me/sessions"),
+  pushKey: () => call<{ publicKey: string }>("GET", "/api/push/key"),
+  subscribePush: (sub: PushSubscriptionJSON) => call<void>("POST", "/api/push/subscriptions", { endpoint: sub.endpoint, keys: sub.keys }),
+  unsubscribePush: (endpoint: string) => call<void>("DELETE", "/api/push/subscriptions", { endpoint }),
   setPrivacy: (whoCanMessage: "everyone" | "contacts") => call<UserDto>("PUT", "/api/me/privacy", { whoCanMessage }),
   blocked: () => call<UserDto[]>("GET", "/api/blocks"),
   block: (userId: string) => call<void>("PUT", `/api/blocks/${userId}`),

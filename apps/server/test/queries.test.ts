@@ -40,7 +40,9 @@ describe("database round trips on hot paths", () => {
     calls.length = 0;
     const res = await app.inject({ method: "POST", url: `/api/chats/${chat.id}/messages`, headers: bearer(asha.token), payload: { body: "hi" } });
     expect(res.statusCode).toBe(201);
-    expect(calls).toEqual(["findSessionWithUser", "listMembersForSend", "addMessage"]);
+    // Three trips answer the send; looking for Ravi's devices to notify (he's offline) comes after.
+    expect(calls.slice(0, 3)).toEqual(["findSessionWithUser", "listMembersForSend", "addMessage"]);
+    expect(calls.slice(3)).toEqual(["listPushSubscriptions"]);
 
     calls.length = 0;
     await app.inject({ method: "POST", url: `/api/chats/${chat.id}/receipts`, headers: bearer(asha.token), payload: { readUpTo: res.json().id } });

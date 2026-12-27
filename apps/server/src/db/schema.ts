@@ -204,3 +204,18 @@ export const attachmentBlobs = pgTable("attachment_blobs", {
     .references(() => attachments.id, { onDelete: "cascade" }),
   data: bytea("data").notNull(),
 });
+
+/** A browser that asked for notifications (Web Push). The endpoint is unique per browser. */
+export const pushSubscriptions = pgTable(
+  "push_subscriptions",
+  {
+    endpoint: text("endpoint").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("push_subscriptions_user_idx").on(t.userId)],
+);

@@ -13,6 +13,7 @@ import type { Signer } from "./auth/signed.js";
 import type { ReplyAddresses } from "./mail/inbound.js";
 import type { Metrics } from "./observability/metrics.js";
 import type { FileStorage } from "./files/storage.js";
+import type { PushService } from "./push/push.js";
 import type { Session, Store, User } from "./store/types.js";
 
 declare module "fastify" {
@@ -34,6 +35,7 @@ export interface AppContext {
   chats: ChatService;
   /** Where photos and files are kept. */
   files: FileStorage;
+  push: PushService;
   /** Null when no AI provider is configured. */
   catchUp: CatchUpService | null;
   suggest: SuggestService | null;

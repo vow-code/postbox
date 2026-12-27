@@ -1,5 +1,5 @@
 import { newId } from "../ids.js";
-import type { Attachment, Chat, LoginCode, Message, Receipt, Report, Session, Store, User } from "./types.js";
+import type { Attachment, Chat, LoginCode, Message, PushSubscription, Receipt, Report, Session, Store, User } from "./types.js";
 
 /** In-memory store for development and tests. Data is lost on restart. */
 const WORD = /[\p{L}\p{M}\p{N}]+/gu;
@@ -11,6 +11,7 @@ export class MemoryStore implements Store {
   private chats = new Map<string, Chat>();
   private members = new Map<string, Set<string>>(); // chatId -> userIds
   private admins = new Map<string, Set<string>>(); // chatId -> admin userIds
+  private pushSubs = new Map<string, PushSubscription>();
   private attachments = new Map<string, Attachment>();
   private blobs = new Map<string, Uint8Array>();
   private blocks = new Map<string, Date>(); // "blocker:blocked" -> when
@@ -104,6 +105,20 @@ export class MemoryStore implements Store {
     const direct = this.chats.get(chatId)?.kind === "direct";
     const blockers = direct ? ids.filter((a) => ids.some((b) => b !== a && this.blocks.has(`${a}:${b}`))) : [];
     return { ids, blockers };
+  }
+
+  async savePushSubscription(sub: PushSubscription) {
+    this.pushSubs.set(sub.endpoint, { ...sub });
+  }
+
+  async deletePushSubscription(endpoint: string, userId?: string) {
+    const sub = this.pushSubs.get(endpoint);
+    if (sub && (!userId || sub.userId === userId)) this.pushSubs.delete(endpoint);
+  }
+
+  async listPushSubscriptions(userIds: string[]) {
+    const wanted = new Set(userIds);
+    return [...this.pushSubs.values()].filter((s) => wanted.has(s.userId)).map((s) => ({ ...s }));
   }
 
   async createAttachment(a: Attachment) {

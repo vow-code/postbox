@@ -78,6 +78,17 @@ which checks you're in the chat and redirects to a 5-minute signed link.
 Files already stored in Postgres stay there and keep working only while
 `S3_BUCKET` is unset, so switch before people start sharing.
 
+## Installing the app and notifications
+
+Nothing to set up. On Android and desktop Chrome or Edge, open the site and use
+"Install app" (or Profile > Install Postbox as an app). On iPhone, use Share >
+Add to Home Screen; iOS only allows notifications for sites added this way.
+Then turn on notifications in Profile on each device.
+
+Push keys are derived from `JWT_SECRET`, so changing that secret means everyone
+turns notifications on again. Set `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` to
+keep them independent.
+
 ## Free plan behaviour
 
 The free service sleeps after about 15 minutes without visitors and takes up to a minute to wake. Open the link a minute before a demo.

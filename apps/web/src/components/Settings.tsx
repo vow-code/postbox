@@ -1,8 +1,50 @@
 import type { SessionDto, UserDto } from "@postbox/shared";
 import { type FormEvent, useEffect, useState } from "react";
 import { api } from "../api";
+import { canInstall, currentSubscription, disableNotifications, enableNotifications, install, onInstallChange } from "../pwa";
 
 const when = (iso: string) => new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+
+/** Notifications and installing the app, for the browser you're using now. */
+function DeviceSettings() {
+  const [notify, setNotify] = useState<"unknown" | "on" | "off">("unknown");
+  const [note, setNote] = useState<string | null>(null);
+  const [installable, setInstallable] = useState(canInstall());
+  useEffect(() => {
+    void currentSubscription().then((s) => setNotify(s ? "on" : "off"));
+    return onInstallChange(() => setInstallable(canInstall()));
+  }, []);
+
+  async function toggle() {
+    setNote(null);
+    if (notify === "on") {
+      await disableNotifications();
+      setNotify("off");
+      return;
+    }
+    const result = await enableNotifications().catch((err: unknown) => ({
+      ok: false as const,
+      reason: `Couldn't turn notifications on${err instanceof Error && err.message ? ` (${err.message})` : ""}.`,
+    }));
+    if (result.ok) setNotify("on");
+    else setNote(result.reason);
+  }
+
+  return (
+    <div className="device-settings">
+      <label className="row small toggle">
+        <input type="checkbox" checked={notify === "on"} disabled={notify === "unknown"} onChange={() => void toggle()} />
+        Notify me about new messages when Postbox is closed
+      </label>
+      {note && <p className="error small">{note}</p>}
+      {installable && (
+        <button type="button" onClick={() => void install()}>
+          Install Postbox as an app
+        </button>
+      )}
+    </div>
+  );
+}
 
 export function Settings({
   me,
@@ -94,6 +136,9 @@ export function Settings({
         {usernameMsg && <p className={usernameMsg.ok ? "muted small" : "error"}>{usernameMsg.text}</p>}
         <p className="muted small">Your email ({me.email}) is private and only used to sign in.</p>
       </form>
+
+      <h3>This device</h3>
+      <DeviceSettings />
 
       <h3>Email</h3>
       <label htmlFor="settings-digest">Email me about unread messages while I'm away</label>

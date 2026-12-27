@@ -31,6 +31,13 @@ export interface Attachment {
   createdAt: Date;
 }
 
+export interface PushSubscription {
+  endpoint: string;
+  userId: string;
+  p256dh: string;
+  auth: string;
+}
+
 export interface Report {
   id: string;
   reporterId: string;
@@ -119,6 +126,10 @@ export interface Store {
    * members who have blocked the other one. One round trip.
    */
   listMembersForSend(chatId: string): Promise<{ ids: string[]; blockers: string[] }>;
+  /** Saves (or moves to this person) a browser's push subscription. */
+  savePushSubscription(sub: PushSubscription): Promise<void>;
+  deletePushSubscription(endpoint: string, userId?: string): Promise<void>;
+  listPushSubscriptions(userIds: string[]): Promise<PushSubscription[]>;
   createAttachment(a: Attachment): Promise<void>;
   findAttachment(id: string): Promise<Attachment | null>;
   markUploaded(id: string, at: Date): Promise<void>;

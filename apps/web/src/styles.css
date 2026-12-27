@@ -159,3 +159,8 @@ button.reaction.mine { border-color: var(--brand); background: #e6f4f1; }
 .pending-file .tiny { max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pending-file button { position: absolute; top: -6px; right: 0; background: white; border-radius: 999px; padding: 0 0.35rem; }
 button.attach { background: none; color: inherit; font-size: 1.2rem; padding: 0.4rem; }
+
+/* Installable app and notifications (day 27) */
+.device-settings { display: flex; flex-direction: column; gap: 0.5rem; align-items: flex-start; }
+label.toggle { justify-content: flex-start; gap: 0.5rem; }
+label.toggle input { width: auto; flex: none; margin: 0; }

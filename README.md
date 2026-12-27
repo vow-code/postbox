@@ -4,7 +4,7 @@
 
 Phone numbers are personal. Sharing one to join a group chat with a club, a class or people you just met shouldn't be the price of talking. In Postbox you sign in with a code sent to your email, pick an @username, and start chats by @username. To bring in someone new, type their email: they get an invite, and the chat is waiting for them the first time they sign in.
 
-> Status: **day 26 of a 30 day build**, pushed daily. See [the roadmap](docs/ROADMAP.md).
+> Status: **day 27 of a 30 day build**, pushed daily. See [the roadmap](docs/ROADMAP.md).
 
 ## What works today
 
@@ -35,10 +35,11 @@ Phone numbers are personal. Sharing one to join a group chat with a club, a clas
 - Search (day 24): search every chat you're in from the sidebar. Words match as you type (prefixes, any language), matches are highlighted, and opening a result jumps to that message, loading older history if needed. Postgres does the matching with a `tsvector` column and a GIN index: on 200,000 messages a rare word comes back in under 1 ms and a common one in under 0.1 ms ([details](docs/SCALING.md#search)).
 - Block, report and privacy (day 25): block someone and neither of you can send in your direct chat, they can't start a new chat with you or add you to groups, and they stop seeing when you're online. Report a person and their last 10 messages in that chat are saved for review (and they're blocked unless you untick it). In settings, choose whether anyone can start a chat with you or only people you already talk to. The refusal message is the same for a block and for that setting, so nobody learns they were blocked. Sending still takes 3 database trips: the block check rides along in the query that loads the members.
 - Photos and files (day 26): attach up to 10 photos or files to a message (button, drag and drop, or paste), with or without a caption. Photos show as a grid; other files download. Files are stored in Postgres by default, or uploaded straight from the browser to S3 or Cloudflare R2 with signed links when it's configured, and every download checks that you're in the chat ([setup](docs/DEPLOY.md#photos-and-files-on-render)).
+- Installable app and notifications (day 27): Postbox installs as an app on phones and computers (web app manifest, icons, a service worker that opens it even offline). Turn on notifications in Profile and new messages arrive as Web Push notifications while the app is closed; people with the app open aren't notified twice, and tapping a notification opens that chat. No setup: the push keys are derived from the server secret.
 - Message history with cursor pagination.
 - Postgres storage (day 2) with versioned SQL migrations that run on startup. Locally it uses PGlite, a real Postgres engine built into the app, so there's nothing to install; in production it connects to any Postgres via `DATABASE_URL`.
 - A responsive React web app, and a dev inbox panel that shows "sent" emails so you can demo several users without real inboxes.
-- 236 tests locally and 325 in CI. The server's behaviour tests run against the in-memory store, PGlite, and in CI a real Postgres server, so the stores can't drift apart. CI also runs two server instances against a real Redis.
+- 244 tests locally and 336 in CI. The server's behaviour tests run against the in-memory store, PGlite, and in CI a real Postgres server, so the stores can't drift apart. CI also runs two server instances against a real Redis.
 
 ## Architecture
 
@@ -154,6 +155,8 @@ npm start           # runs the production build; the API also serves the web app
 | PUT / DELETE | `/api/blocks/:userId` | Block or unblock someone. |
 | POST | `/api/reports` | `{ userId, chatId?, reason, note?, block? }` report someone (blocks them unless `block: false`). |
 | POST | `/api/chats/:id/attachments` | `{ name, contentType, size }` starts an upload; returns where to `PUT` the file. Send it with `attachmentIds` on a message. |
+| GET | `/api/push/key` | The server's public Web Push (VAPID) key. |
+| POST / DELETE | `/api/push/subscriptions` | Turn notifications on or off for one browser. |
 | GET | `/api/files/:id` | A photo or file, for people in its chat. |
 | GET | `/api/search?q=&chatId=&before=` | Search your messages, newest first, with highlighted snippets. |
 | PATCH | `/api/chats/:id/messages/:messageId` | `{ body }` edits your own message (within 15 minutes). |

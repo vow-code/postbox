@@ -5,6 +5,7 @@ import { buildApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import { openDatabase } from "../src/db/index.js";
 import { ConsoleMailer } from "../src/mail/mailer.js";
+import type { Sender } from "../src/push/push.js";
 import { MemoryStore } from "../src/store/memory.js";
 import { PostgresStore } from "../src/store/postgres.js";
 import type { Store } from "../src/store/types.js";
@@ -34,12 +35,13 @@ export async function makeApp(
     presenceGraceMs = 0,
     llm,
     env = {},
-  }: { presenceGraceMs?: number; llm?: LlmProvider | null; env?: Record<string, string> } = {},
+    pushSender,
+  }: { presenceGraceMs?: number; llm?: LlmProvider | null; env?: Record<string, string>; pushSender?: Sender } = {},
 ) {
   const mailer = new ConsoleMailer(() => {});
   const config = loadConfig({ NODE_ENV: "test", JWT_SECRET: "test-secret-at-least-16-chars", ...env });
   const { store, close } = await makeStore(kind);
-  const { app, ctx } = await buildApp({ config, mailer, store, logger: false, presenceGraceMs, llm });
+  const { app, ctx } = await buildApp({ config, mailer, store, logger: false, presenceGraceMs, llm, pushSender });
   app.addHook("onClose", close);
   return { app, ctx, mailer };
 }

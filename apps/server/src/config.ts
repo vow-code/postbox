@@ -48,6 +48,14 @@ const EnvSchema = z.object({
   S3_SECRET_ACCESS_KEY: z.string().optional(),
   /** Largest photo or file, in megabytes (default 5 in Postgres, 20 in S3). */
   MAX_UPLOAD_MB: z.coerce.number().min(1).max(100).optional(),
+  /**
+   * Web Push. Unset: keys are derived from JWT_SECRET, which is all a deploy
+   * needs. Set both to use keys made with \`npx web-push generate-vapid-keys\`.
+   */
+  VAPID_PUBLIC_KEY: z.string().optional(),
+  VAPID_PRIVATE_KEY: z.string().optional(),
+  /** Contact for push services: a mailto: or https: URL. Defaults to APP_URL when it's https. */
+  VAPID_SUBJECT: z.string().optional(),
   /** Bearer token for GET /metrics. Unset: /metrics is open outside production and off in production. */
   METRICS_TOKEN: z.string().min(16, "METRICS_TOKEN must be at least 16 characters").optional(),
   /** Connections each server keeps to Postgres. Mind the database's own limit across all servers. */

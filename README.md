@@ -4,7 +4,9 @@
 
 Phone numbers are personal. Sharing one to join a group chat with a club, a class or people you just met shouldn't be the price of talking. In Postbox you sign in with a code sent to your email, pick an @username, and start chats by @username. To bring in someone new, type their email: they get an invite, and the chat is waiting for them the first time they sign in.
 
-> Status: **day 29 of a 30 day build**, pushed daily. See [the roadmap](docs/ROADMAP.md).
+**[Live demo](https://postbox-dhqf.onrender.com/)** · **[40 second video](docs/demo/postbox-demo.mp4)** · **[How it was built](docs/WRITEUP.md)** · **[API reference](docs/API.md)**
+
+> Built in 30 days, one milestone pushed every day with CI green ([roadmap](docs/ROADMAP.md)). The live demo runs on free hosting, so the first visit can take a minute to wake up, and it shows sign-in codes on the page instead of emailing them.
 
 <p align="center">
   <img src="docs/screenshots/chat-light.png" alt="A group chat in Postbox with replies, reactions and read ticks" width="760" />
@@ -163,7 +165,12 @@ Postbox deploys as a single Node service (the API serves the built web app) with
 
 ## Demo
 
-A two minute live demo script is in [docs/DEMO.md](docs/DEMO.md).
+<p align="center">
+  <img src="docs/demo/postbox-demo.gif" alt="Postbox demo: sign in with an email code, start a group, live messages with replies, reactions and a photo, Catch me up, search, and dark mode" width="720" />
+</p>
+
+The two minute live demo script, with the questions to be ready for, is in [docs/DEMO.md](docs/DEMO.md).
+The recording was made with Playwright against a local server ([full quality](docs/demo/postbox-demo.mp4)).
 
 ## Project layout
 

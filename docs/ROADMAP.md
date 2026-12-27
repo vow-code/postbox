@@ -56,4 +56,4 @@ The hard problem every messenger has to solve, and a strong interview story.
 - [x] **Day 27** Installable PWA with web push notifications.
 - [x] **Day 28** Dark mode, mobile polish, accessibility pass.
 - [x] **Day 29** End to end tests with Playwright, and OpenAPI docs generated from the zod schemas.
-- [ ] **Day 30** Demo video, a write-up of what was learned, and resume bullets.
+- [x] **Day 30** Demo video, a write-up of what was learned, and resume bullets.

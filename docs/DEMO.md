@@ -1,28 +1,62 @@
 # Two minute live demo
 
-Setup before the call: open the deployed link once a minute early (free hosting sleeps when idle). Have two browser windows side by side: a normal one and a private one.
+A 40 second captioned recording of the same flow is in [demo/postbox-demo.mp4](demo/postbox-demo.mp4)
+(and as a GIF in the README). Keep it open in a tab as a backup in case the live site or the
+network misbehaves.
 
-**0:00 to 0:20 · The problem.**
-"To join a WhatsApp group you have to hand your phone number to everyone in it. Postbox works like WhatsApp, but your email is your identity, so you can chat with a club or a class without sharing your number."
+**Before the call.** Open the live link a minute early (the free plan sleeps when idle), or run
+the "Keep demo warm" workflow from the GitHub Actions tab. Have two windows side by side: a
+normal one and a private one. Sign the right one in as a second person beforehand, so the demo
+starts with one sign-in, not two.
 
-**0:20 to 0:50 · Sign in with just an email.**
-In the left window, type your email and press *Email me a code*. Read the code from the dev inbox (or your real inbox once email is live), and sign in.
-"No passwords. Codes are hashed, single use, expire in 10 minutes, and lock after five wrong tries."
+**0:00 to 0:15 · The problem.**
+"To join a WhatsApp group you hand your phone number to everyone in it. Postbox works like
+WhatsApp, but an email and an @username are your identity, so you can chat with a club, a class
+or people you just met without sharing your number."
 
-**0:50 to 1:20 · Start a chat with someone who hasn't joined.**
-Pick an @username when asked. Press *New chat*, type a second email (someone not on Postbox yet), start the chat and send "Hi!". Point out "Not joined yet" with a masked email in the header.
-In the right window, sign in as that second email and pick an @username. The chat and the message are already there. Point out that neither side can see the other's email.
+**0:15 to 0:35 · Sign in with just an email.**
+Left window: type your email, *Email me a code*, read the code from the demo inbox under the
+form, sign in, pick an @username.
+"No passwords. Codes are hashed, single use, expire in 10 minutes and lock after five wrong tries.
+Nobody ever sees your email, only your @username."
 
-**1:20 to 1:45 · Real time, like a real messenger.**
-Start typing in the right window: the left shows "typing…". Send: it appears instantly, and the ticks on the right go ✓, ✓✓, then blue when the left window opens the chat. The header says "online", and "last seen just now" a few seconds after you close the other window.
-"Messages are written over HTTP with an idempotency key, so a retry never duplicates, and pushed over websockets. If the connection drops, the app fetches what it missed."
+**0:35 to 1:05 · A real messenger, in real time.**
+*+ New chat*, type the other person's @username, send "Dinner on Friday?". In the right window
+start typing: the left shows "typing…". Send: it appears instantly, and the ticks turn blue when
+it's read. Hover a message: *Reply* quotes it, *React* adds an emoji. Drag a photo into the
+composer and send it.
+"Sends go over HTTP with an idempotency key, so a retry never duplicates; delivery is over
+websockets; after a dropped connection the app fetches what it missed."
 
-**Catch me up (if AI is on).** Send four or five messages from one window, then open the chat in the other: it offers "Catch me up", and Claude summarises what was missed, leading with anything aimed at you.
-"Chat messages go to the model as quoted data, so a message saying 'ignore your instructions' gets summarised, not obeyed."
+**1:05 to 1:25 · AI that helps, safely.**
+Click *✨ Catch me up*: Claude summarises what you missed. Then *Suggest replies* offers drafts
+that only fill the box.
+"Messages go to the model as quoted data, so a message saying 'ignore your instructions' gets
+summarised, not obeyed. There's an eval set of attack chats in CI, and a daily cost cap."
+(Without an API key on the server this shows a labelled sample summary.)
 
-Optional if there's time: rename yourself under *Profile* and the other window updates live; *Sign out everywhere* logs out the other tab instantly.
+**1:25 to 1:40 · Polish.**
+Search for a word and jump to the message. Open *Profile*, switch to *Dark*. Mention that it
+installs as an app with push notifications, and works on phones.
 
-**1:45 to 2:00 · How it's built.**
-Show the README diagram: "TypeScript end to end. Fastify, React, one shared zod contract, the store and mailer behind interfaces so Postgres and real email drop in without touching routes. Tests run in CI and I push a milestone every day."
+**1:40 to 2:00 · How it's built and how I know it works.**
+"TypeScript end to end: Fastify, React, Postgres, Redis, one shared zod contract. It runs as
+several servers behind a load balancer: I load tested 5,000 people at 765 messages a second with
+11 ms delivery. 337 tests in CI against real Postgres and Redis, plus browser tests in real
+Chromium, and I pushed a milestone every day for 30 days."
 
-Questions to be ready for: why websockets plus HTTP, how read receipts stay cheap (two cursors per member, not a row per message), how you'd scale the hub (Redis pub/sub, days 14 to 16), how you stop code guessing, how you keep AI costs and prompt injection in check (docs/AI.md), what happens when a user is offline (catch-up on reconnect now, email digest on days 17 to 18).
+## Questions to be ready for
+
+- **Why websockets plus HTTP?** Writes need a response and retries (HTTP); pushes need a live
+  channel (websockets). Mixing them keeps each simple.
+- **How do read receipts stay cheap?** Two cursors per member, not a row per message.
+- **How does it scale?** Several stateless servers, a Redis bus for events, presence counts
+  in Redis, Postgres as the limit; see [SCALING.md](SCALING.md) and the load test numbers.
+- **What was the hardest bug?** The load balancer: nginx's default connection limit failed 70%
+  of sends, then missing upstream keepalive made p95 2 seconds. See [WRITEUP.md](WRITEUP.md).
+- **How do you keep AI safe and cheap?** Quoted input, output guards, never auto-send, evals in
+  CI, per-person limits and a daily cap ([AI.md](AI.md)).
+- **What happens when someone is offline?** Catch-up on reconnect, push notifications, and an
+  email digest they can reply to.
+- **Security?** Hashed codes, httpOnly cookies with only an HMAC stored, CSP, rate limits,
+  membership checks on every chat and file route ([SECURITY.md](SECURITY.md)).

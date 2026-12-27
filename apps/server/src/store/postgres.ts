@@ -4,7 +4,7 @@ import * as schema from "../db/schema.js";
 import { newId } from "../ids.js";
 import type { Chat, LoginCode, Message, Receipt, Session, Store, User } from "./types.js";
 
-const { users, loginCodes, chats, chatMembers, messages, sessions } = schema;
+const { users, loginCodes, chats, chatMembers, messages, sessions, messageReactions } = schema;
 
 /** Works with any Drizzle Postgres driver: node-postgres in production, PGlite locally and in tests. */
 export type Database = PgDatabase<PgQueryResultHKT, typeof schema>;
@@ -333,6 +333,31 @@ export class PostgresStore implements Store {
       .orderBy(desc(messages.id))
       .limit(limit);
     return rows.reverse();
+  }
+
+  async findMessagesByIds(chatId: string, ids: string[]) {
+    if (!ids.length) return [];
+    return this.db.select().from(messages).where(and(eq(messages.chatId, chatId), inArray(messages.id, ids)));
+  }
+
+  async setReaction(messageId: string, userId: string, emoji: string | null) {
+    if (!emoji) {
+      await this.db.delete(messageReactions).where(and(eq(messageReactions.messageId, messageId), eq(messageReactions.userId, userId)));
+      return;
+    }
+    await this.db
+      .insert(messageReactions)
+      .values({ messageId, userId, emoji })
+      .onConflictDoUpdate({ target: [messageReactions.messageId, messageReactions.userId], set: { emoji, createdAt: new Date() } });
+  }
+
+  async listReactions(messageIds: string[]) {
+    if (!messageIds.length) return [];
+    return this.db
+      .select({ messageId: messageReactions.messageId, userId: messageReactions.userId, emoji: messageReactions.emoji })
+      .from(messageReactions)
+      .where(inArray(messageReactions.messageId, messageIds))
+      .orderBy(asc(messageReactions.createdAt));
   }
 
   async findMessage(chatId: string, messageId: string) {

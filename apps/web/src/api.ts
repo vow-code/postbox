@@ -1,19 +1,4 @@
-import type {
-  AuthResponse,
-  ChatDto,
-  MessageDto,
-  CatchUpResponse,
-  ClientEvent,
-  FeaturesDto,
-  OutboxEntry,
-  PresenceDto,
-  ReceiptDto,
-  ServerEvent,
-  SessionDto,
-  SuggestRepliesResponse,
-  SyncResponse,
-  UserDto,
-} from "@postbox/shared";
+import type { AuthResponse, CatchUpResponse, ChatDto, ClientEvent, FeaturesDto, MessageDto, OutboxEntry, PresenceDto, ReactionDto, ReceiptDto, ServerEvent, SessionDto, SuggestRepliesResponse, SyncResponse, UserDto } from "@postbox/shared";
 
 /**
  * The session lives in an httpOnly cookie that the browser sends by itself,
@@ -58,8 +43,12 @@ export const api = {
   createChat: (to: string[], name?: string) => call<ChatDto>("POST", "/api/chats", { to, name }),
   messages: (chatId: string, before?: string) =>
     call<MessageDto[]>("GET", `/api/chats/${chatId}/messages${before ? `?before=${before}` : ""}`),
-  send: (chatId: string, body: string, clientId: string) =>
-    call<MessageDto>("POST", `/api/chats/${chatId}/messages`, { body, clientId }),
+  send: (chatId: string, body: string, clientId: string, replyToId?: string) =>
+    call<MessageDto>("POST", `/api/chats/${chatId}/messages`, { body, clientId, replyToId }),
+  react: (chatId: string, messageId: string, emoji: string | null) =>
+    emoji
+      ? call<ReactionDto[]>("PUT", `/api/chats/${chatId}/messages/${messageId}/reaction`, { emoji })
+      : call<ReactionDto[]>("DELETE", `/api/chats/${chatId}/messages/${messageId}/reaction`),
   addMembers: (chatId: string, to: string[]) => call<ChatDto>("POST", `/api/chats/${chatId}/members`, { to }),
   removeMember: (chatId: string, userId: string) => call<ChatDto>("DELETE", `/api/chats/${chatId}/members/${userId}`),
   setRole: (chatId: string, userId: string, role: "admin" | "member") =>

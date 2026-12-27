@@ -83,6 +83,8 @@ export const SendMessageBody = z.object({
    * instead of creating a duplicate.
    */
   clientId: z.string().uuid().optional(),
+  /** Reply to (quote) another message in the same chat. */
+  replyToId: z.string().min(1).max(64).optional(),
 });
 export type SendMessageBody = z.infer<typeof SendMessageBody>;
 
@@ -105,6 +107,18 @@ export const SyncQuery = z.object({
   limit: z.coerce.number().int().min(1).max(500).default(200),
 });
 export type SyncQuery = z.infer<typeof SyncQuery>;
+
+/** One emoji, as a reaction. */
+export const ReactionBody = z.object({
+  emoji: z
+    .string()
+    .min(1)
+    .max(16)
+    .regex(/^\p{Extended_Pictographic}[\p{Extended_Pictographic}\p{Emoji_Modifier}\u200d\ufe0f]*$/u, "React with one emoji")
+    // One visible emoji (👍🏽 and 👨‍👩‍👧 count as one), not several in a row.
+    .refine((s) => [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(s)].length === 1, "React with one emoji"),
+});
+export type ReactionBody = z.infer<typeof ReactionBody>;
 
 export const AddMembersBody = z.object({ to: z.array(z.string().trim().min(1)).min(1).max(256) });
 export type AddMembersBody = z.infer<typeof AddMembersBody>;
@@ -169,6 +183,15 @@ export interface MessageDto {
   clientId: string | null;
   /** "system" for group events (added, removed, left, renamed); the body is then a description. */
   kind: "user" | "system";
+  /** The message this one replies to, with enough to show a quote. */
+  replyTo: { id: string; senderId: string; body: string } | null;
+  /** Emoji reactions, one per person. */
+  reactions: ReactionDto[];
+}
+
+export interface ReactionDto {
+  emoji: string;
+  userIds: string[];
 }
 
 /** How far one member has received and read a chat (message ids; ids sort by time). */
@@ -260,6 +283,8 @@ export type ServerEvent =
   | { type: "chat.updated"; chat: ChatDto }
   /** You were removed from a chat, or left it on another device. */
   | { type: "chat.removed"; chatId: string }
+  /** A message's reactions changed. */
+  | { type: "reactions.updated"; chatId: string; messageId: string; reactions: ReactionDto[] }
   /** Someone is typing in a chat. Not stored; it expires on the client after a few seconds. */
   | { type: "typing"; chatId: string; userId: string };
 

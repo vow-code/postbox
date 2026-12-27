@@ -35,7 +35,14 @@ export interface Message {
   body: string;
   clientId: string | null;
   kind: "user" | "system";
+  replyToId: string | null;
   createdAt: Date;
+}
+
+export interface Reaction {
+  messageId: string;
+  userId: string;
+  emoji: string;
 }
 
 export interface LoginCode {
@@ -132,6 +139,11 @@ export interface Store {
    */
   advanceReceipt(chatId: string, userId: string, upTo: { delivered?: string; read?: string }): Promise<Receipt>;
   findMessage(chatId: string, messageId: string): Promise<Message | null>;
+  /** Messages by id within one chat (ids from elsewhere are ignored). */
+  findMessagesByIds(chatId: string, ids: string[]): Promise<Message[]>;
+  /** Sets or (with null) removes a person's reaction on a message. */
+  setReaction(messageId: string, userId: string, emoji: string | null): Promise<void>;
+  listReactions(messageIds: string[]): Promise<Reaction[]>;
   /** Messages from others in the chat with id > readUpTo. */
   countUnread(chatId: string, userId: string, readUpTo: string | null): Promise<number>;
   /** Messages in any of the user's chats with id > since, oldest first. */

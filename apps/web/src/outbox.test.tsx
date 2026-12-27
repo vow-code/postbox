@@ -1,7 +1,7 @@
 import type { MessageDto } from "@postbox/shared";
 import { describe, expect, it } from "vitest";
 import { ApiError } from "./api";
-import { mergeHistory, pendingMessage, reconcile, setStatus, withRetry } from "./outbox";
+import { mergeHistory, pendingMessage, reconcile, setStatus, withReaction, withRetry } from "./outbox";
 
 const saved = (id: string, clientId: string | null, body = "hi"): MessageDto => ({
   id,
@@ -10,6 +10,8 @@ const saved = (id: string, clientId: string | null, body = "hi"): MessageDto => 
   body,
   clientId,
   kind: "user",
+  replyTo: null,
+  reactions: [],
   createdAt: "2026-01-01T00:00:00Z",
 });
 
@@ -48,5 +50,19 @@ describe("outbox", () => {
     let down = 0;
     await expect(withRetry(() => (down++, Promise.reject(new ApiError(503, "down"))), [1, 1])).rejects.toThrow();
     expect(down).toBe(3);
+  });
+});
+
+describe("withReaction", () => {
+  it("adds, moves and removes one person's reaction", () => {
+    let r = withReaction([], "a", "👍");
+    r = withReaction(r, "b", "👍");
+    expect(r).toEqual([{ emoji: "👍", userIds: ["a", "b"] }]);
+    r = withReaction(r, "a", "❤️");
+    expect(r).toEqual([
+      { emoji: "👍", userIds: ["b"] },
+      { emoji: "❤️", userIds: ["a"] },
+    ]);
+    expect(withReaction(r, "b", null)).toEqual([{ emoji: "❤️", userIds: ["a"] }]);
   });
 });

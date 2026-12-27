@@ -105,3 +105,17 @@ button.danger { background: #b91c1c; }
 .group-info .members { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.3rem; }
 .badge { margin-left: 0.4rem; font-size: 0.7rem; color: var(--brand); border: 1px solid var(--brand-soft); border-radius: 999px; padding: 0 0.4rem; }
 button.link.danger { background: none; color: #b91c1c; }
+
+/* Quoted replies and reactions (day 22) */
+.quote { border-left: 3px solid var(--brand); background: rgba(0, 0, 0, 0.05); border-radius: 6px; padding: 0.25rem 0.5rem; margin-bottom: 0.3rem; font-size: 0.85rem; }
+.quote-body { color: #555; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.replying { display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 0.75rem 0; }
+.replying .quote { flex: 1; margin: 0; }
+.reactions { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-top: 0.3rem; }
+button.reaction { background: white; color: inherit; border: 1px solid #ddd; border-radius: 999px; padding: 0.05rem 0.45rem; font-size: 0.85rem; }
+button.reaction.mine { border-color: var(--brand); background: #e6f4f1; }
+.bubble-actions { display: none; gap: 0.25rem; margin-top: 0.2rem; }
+.bubble:hover .bubble-actions, .bubble:focus-within .bubble-actions { display: flex; }
+@media (hover: none) { .bubble-actions { display: flex; } }
+.emoji-picker { display: flex; gap: 0.2rem; background: white; border: 1px solid #ddd; border-radius: 999px; padding: 0.2rem 0.4rem; margin-top: 0.3rem; width: max-content; }
+.emoji-picker button { background: none; padding: 0.15rem 0.3rem; font-size: 1.1rem; }

@@ -84,6 +84,8 @@ export const messages = pgTable(
     clientId: text("client_id"),
     /** "system" rows record group events; the sender is whoever caused it. */
     kind: text("kind", { enum: ["user", "system"] }).notNull().default("user"),
+    /** The message this one quotes. Plain text, not a foreign key: a quoted message can be deleted. */
+    replyToId: text("reply_to_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -112,4 +114,20 @@ export const sessions = pgTable(
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   },
   (t) => [index("sessions_user_idx").on(t.userId)],
+);
+
+/** One reaction per person per message; changing it replaces the emoji. */
+export const messageReactions = pgTable(
+  "message_reactions",
+  {
+    messageId: text("message_id")
+      .notNull()
+      .references(() => messages.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    emoji: text("emoji").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.messageId, t.userId] })],
 );

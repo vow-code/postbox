@@ -5,6 +5,8 @@ import { GroupInfo } from "./GroupInfo";
 import type { LocalMessage } from "../outbox";
 import { TYPING_EVERY_MS, describePresence, typingLabel } from "../presence";
 
+const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
+
 const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
 export function ChatView({
@@ -15,6 +17,7 @@ export function ChatView({
   typing = [],
   onSend,
   onRetry,
+  onReact = () => {},
   onTyping = () => {},
   catchUp,
   onLeft = () => {},
@@ -25,8 +28,10 @@ export function ChatView({
   presence?: Record<string, PresenceDto>;
   /** Ids of the members typing right now. */
   typing?: string[];
-  onSend: (body: string) => void;
+  onSend: (body: string, replyTo: LocalMessage["replyTo"]) => void;
   onRetry: (message: LocalMessage) => void;
+  /** Toggle your reaction: the same emoji again removes it. */
+  onReact?: (message: LocalMessage, emoji: string) => void;
   onTyping?: () => void;
   onLeft?: () => void;
   /** Present when the server has "Catch me up" switched on. */
@@ -58,6 +63,12 @@ export function ChatView({
     }
   }
   const [draft, setDraft] = useState("");
+  const [replyTo, setReplyTo] = useState<LocalMessage | null>(null);
+  const [picking, setPicking] = useState<string | null>(null); // message id with the emoji picker open
+  useEffect(() => {
+    setReplyTo(null);
+    setPicking(null);
+  }, [chat.id]);
   const lastTypingSent = useRef(0);
   // Re-render each minute so "last seen 5 min ago" stays true.
   const [, tick] = useState(0);
@@ -132,7 +143,9 @@ export function ChatView({
     if (!body) return;
     setDraft("");
     lastTypingSent.current = 0;
-    onSend(body); // shows at once; delivery state appears on the bubble
+    const quote = replyTo ? { id: replyTo.id, senderId: replyTo.senderId, body: replyTo.body.slice(0, 160) } : null;
+    setReplyTo(null);
+    onSend(body, quote); // shows at once; delivery state appears on the bubble
   }
 
   return (
@@ -212,6 +225,12 @@ export function ChatView({
           return (
             <div key={m.id} className={`bubble ${mine ? "mine" : ""} ${m.status ?? ""}`}>
               {!mine && chat.kind === "group" && <div className="sender">{names.get(m.senderId)}</div>}
+              {m.replyTo && (
+                <div className="quote">
+                  <div className="sender">{m.replyTo.senderId === me.id ? "You" : (names.get(m.replyTo.senderId) ?? "Someone")}</div>
+                  <div className="quote-body">{m.replyTo.body}</div>
+                </div>
+              )}
               <div>{m.body}</div>
               <div className="meta">
                 {time(m.createdAt)}
@@ -228,6 +247,62 @@ export function ChatView({
                     );
                   })()}
               </div>
+              {m.reactions.length > 0 && (
+                <div className="reactions">
+                  {m.reactions.map((r) => (
+                    <button
+                      key={r.emoji}
+                      type="button"
+                      className={`reaction ${r.userIds.includes(me.id) ? "mine" : ""}`}
+                      title={r.userIds.map((id) => (id === me.id ? "You" : names.get(id))).join(", ")}
+                      onClick={() => onReact(m, r.emoji)}
+                    >
+                      {r.emoji} {r.userIds.length > 1 ? r.userIds.length : ""}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {!m.status && (
+                <div className="bubble-actions">
+                  <button
+                    type="button"
+                    className="link tiny"
+                    aria-label="Reply"
+                    onClick={() => {
+                      setReplyTo(m);
+                      inputRef.current?.focus();
+                    }}
+                  >
+                    ↩ Reply
+                  </button>
+                  <button
+                    type="button"
+                    className="link tiny"
+                    aria-label="React"
+                    aria-expanded={picking === m.id}
+                    onClick={() => setPicking((id) => (id === m.id ? null : m.id))}
+                  >
+                    ☺ React
+                  </button>
+                </div>
+              )}
+              {picking === m.id && (
+                <div className="emoji-picker" role="menu">
+                  {QUICK_REACTIONS.map((emoji) => (
+                    <button
+                      key={emoji}
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        onReact(m, emoji);
+                        setPicking(null);
+                      }}
+                    >
+                      {emoji}
+                    </button>
+                  ))}
+                </div>
+              )}
               {m.status === "failed" && (
                 <button className="retry" onClick={() => onRetry(m)}>
                   Not sent. Tap to retry
@@ -256,6 +331,17 @@ export function ChatView({
                 {text}
               </button>
             ))}
+        </div>
+      )}
+      {replyTo && (
+        <div className="replying">
+          <div className="quote">
+            <div className="sender">Replying to {replyTo.senderId === me.id ? "yourself" : names.get(replyTo.senderId)}</div>
+            <div className="quote-body">{replyTo.body}</div>
+          </div>
+          <button type="button" className="link" aria-label="Cancel reply" onClick={() => setReplyTo(null)}>
+            ×
+          </button>
         </div>
       )}
       <form className="composer" onSubmit={send}>

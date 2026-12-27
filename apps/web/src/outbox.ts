@@ -1,4 +1,4 @@
-import type { MessageDto } from "@postbox/shared";
+import type { MessageDto, ReactionDto } from "@postbox/shared";
 import { ApiError } from "./api";
 
 /** A message as the app shows it: saved on the server, or still on its way. */
@@ -13,8 +13,16 @@ export function newClientId(): string {
 }
 
 /** A placeholder shown the moment you press Send. */
-export function pendingMessage(chatId: string, senderId: string, body: string, clientId: string): LocalMessage {
+export function pendingMessage(
+  chatId: string,
+  senderId: string,
+  body: string,
+  clientId: string,
+  replyTo: MessageDto["replyTo"] = null,
+): LocalMessage {
   return {
+    replyTo,
+    reactions: [],
     id: `local:${clientId}`,
     chatId,
     senderId,
@@ -74,4 +82,16 @@ export async function withRetry<T>(fn: () => Promise<T>, delays = [500, 1500, 40
       await new Promise((r) => setTimeout(r, delays[attempt]));
     }
   }
+}
+
+/** A message's reactions with one person's reaction set to `emoji` (or removed with null). */
+export function withReaction(reactions: ReactionDto[], userId: string, emoji: string | null): ReactionDto[] {
+  const out = reactions
+    .map((r) => ({ ...r, userIds: r.userIds.filter((id) => id !== userId) }))
+    .filter((r) => r.userIds.length);
+  if (!emoji) return out;
+  const existing = out.find((r) => r.emoji === emoji);
+  if (existing) existing.userIds = [...existing.userIds, userId];
+  else out.push({ emoji, userIds: [userId] });
+  return out;
 }

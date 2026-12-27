@@ -9,6 +9,7 @@ export class MemoryStore implements Store {
   private chats = new Map<string, Chat>();
   private members = new Map<string, Set<string>>(); // chatId -> userIds
   private admins = new Map<string, Set<string>>(); // chatId -> admin userIds
+  private reactions = new Map<string, Map<string, string>>(); // messageId -> userId -> emoji
   private chatsByUser = new Map<string, Set<string>>(); // userId -> chatIds
   private messages = new Map<string, Message[]>(); // chatId -> messages, oldest first
   private sessions = new Map<string, Session>();
@@ -288,6 +289,24 @@ export class MemoryStore implements Store {
     const newer = since ? all.filter((m) => m.id > since) : all;
     newer.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     return since ? newer.slice(0, limit) : newer.slice(-limit);
+  }
+
+  async findMessagesByIds(chatId: string, ids: string[]) {
+    const wanted = new Set(ids);
+    return (this.messages.get(chatId) ?? []).filter((m) => wanted.has(m.id));
+  }
+
+  async setReaction(messageId: string, userId: string, emoji: string | null) {
+    let byUser = this.reactions.get(messageId);
+    if (!byUser) this.reactions.set(messageId, (byUser = new Map()));
+    if (emoji) byUser.set(userId, emoji);
+    else byUser.delete(userId);
+  }
+
+  async listReactions(messageIds: string[]) {
+    return messageIds.flatMap((messageId) =>
+      [...(this.reactions.get(messageId) ?? [])].map(([userId, emoji]) => ({ messageId, userId, emoji })),
+    );
   }
 
   async findMessage(chatId: string, messageId: string) {

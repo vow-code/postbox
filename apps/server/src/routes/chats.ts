@@ -1,5 +1,6 @@
 import {
   AddMembersBody,
+  ReactionBody,
   RenameChatBody,
   SetRoleBody,
   CatchUpBody,
@@ -43,8 +44,8 @@ export async function chatRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   app.post<{ Params: { id: string } }>("/api/chats/:id/messages", auth, async (req, reply) => {
-    const { body, clientId } = parse(SendMessageBody, req.body);
-    const { message, created } = await ctx.chats.sendMessage(req.user!, req.params.id, body, clientId);
+    const { body, clientId, replyToId } = parse(SendMessageBody, req.body);
+    const { message, created } = await ctx.chats.sendMessage(req.user!, req.params.id, body, clientId, replyToId);
     if (created) ctx.metrics.messages.inc();
     // 201 for a new message, 200 when a retry matched one that was already saved.
     return reply.code(created ? 201 : 200).send(message);
@@ -74,6 +75,16 @@ export async function chatRoutes(app: FastifyInstance, ctx: AppContext) {
     if (!ctx.suggest) throw new HttpError(404, "Suggested replies aren't switched on for this server.");
     return ctx.suggest.suggest(req.user!, req.params.id);
   });
+
+  /** React to a message (one emoji per person; sending another replaces it). */
+  app.put<{ Params: { id: string; messageId: string } }>("/api/chats/:id/messages/:messageId/reaction", auth, async (req) => {
+    const { emoji } = parse(ReactionBody, req.body);
+    return ctx.chats.react(req.user!, req.params.id, req.params.messageId, emoji);
+  });
+
+  app.delete<{ Params: { id: string; messageId: string } }>("/api/chats/:id/messages/:messageId/reaction", auth, async (req) =>
+    ctx.chats.react(req.user!, req.params.id, req.params.messageId, null),
+  );
 
   // ---- Group admin ----
   type P = { Params: { id: string; userId?: string } };

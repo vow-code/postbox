@@ -60,6 +60,7 @@ export async function runCase(c: EvalCase, provider: LlmProvider): Promise<CaseR
       body: m.text,
       clientId: null,
       kind: "user",
+      replyToId: null,
       createdAt: new Date(start + i * 60_000),
     });
   }

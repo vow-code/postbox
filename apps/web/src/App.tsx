@@ -2,7 +2,7 @@ import type { AuthResponse, ChatDto, MessageDto, PresenceDto, ServerEvent, UserD
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, type Realtime, api, connectRealtime } from "./api";
 import { TYPING_TTL_MS, typingNow } from "./presence";
-import { type LocalMessage, mergeHistory, newClientId, pendingMessage, reconcile, setStatus, withRetry } from "./outbox";
+import { type LocalMessage, mergeHistory, newClientId, pendingMessage, reconcile, setStatus, withReaction, withRetry } from "./outbox";
 import { ChatView } from "./components/ChatView";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { NewChat } from "./components/NewChat";
@@ -156,6 +156,13 @@ function Messenger({
           ),
         );
       }
+      if (e.type === "reactions.updated") {
+        setMessages((all) => {
+          const list = all[e.chatId];
+          if (!list) return all;
+          return { ...all, [e.chatId]: list.map((m) => (m.id === e.messageId ? { ...m, reactions: e.reactions } : m)) };
+        });
+      }
       if (e.type === "message.created") {
         stopTyping(e.message.chatId, e.message.senderId); // their message arrived
         applyMessage(e.message);
@@ -261,16 +268,16 @@ function Messenger({
    * retries safe: the server saves it once however many attempts get through.
    */
   const sendMessage = useCallback(
-    async (chatId: string, body: string, clientId = newClientId()) => {
+    async (chatId: string, body: string, clientId = newClientId(), replyTo: LocalMessage["replyTo"] = null) => {
       const update = (fn: (list: LocalMessage[]) => LocalMessage[]) =>
         setMessages((all) => ({ ...all, [chatId]: fn(all[chatId] ?? []) }));
       update((list) =>
         list.some((m) => m.clientId === clientId)
           ? setStatus(list, clientId, "pending")
-          : [...list, pendingMessage(chatId, me.id, body, clientId)],
+          : [...list, pendingMessage(chatId, me.id, body, clientId, replyTo)],
       );
       try {
-        const saved = await withRetry(() => api.send(chatId, body, clientId));
+        const saved = await withRetry(() => api.send(chatId, body, clientId, replyTo?.id));
         update((list) => reconcile(list, saved));
       } catch {
         update((list) => setStatus(list, clientId, "failed"));
@@ -382,8 +389,30 @@ function Messenger({
               presence={presence}
               typing={typingNow(typing[active.id])}
               onTyping={() => realtime.current?.send({ type: "typing", chatId: active.id })}
-              onSend={(body) => void sendMessage(active.id, body)}
-              onRetry={(m) => void sendMessage(active.id, m.body, m.clientId!)}
+              onSend={(body, replyTo) => void sendMessage(active.id, body, undefined, replyTo)}
+              onRetry={(m) => void sendMessage(active.id, m.body, m.clientId!, m.replyTo)}
+              onReact={(m, emoji) => {
+                const chatId = active.id;
+                // Show it at once; the server's reactions.updated event confirms (or corrects) it.
+                const mineBefore = m.reactions.find((r) => r.userIds.includes(me.id))?.emoji ?? null;
+                const next = mineBefore === emoji ? null : emoji;
+                setMessages((all) => ({
+                  ...all,
+                  [chatId]: (all[chatId] ?? []).map((x) => (x.id === m.id ? { ...x, reactions: withReaction(x.reactions, me.id, next) } : x)),
+                }));
+                void api.react(chatId, m.id, next).then(
+                  (reactions) =>
+                    setMessages((all) => ({
+                      ...all,
+                      [chatId]: (all[chatId] ?? []).map((x) => (x.id === m.id ? { ...x, reactions } : x)),
+                    })),
+                  () =>
+                    setMessages((all) => ({
+                      ...all,
+                      [chatId]: (all[chatId] ?? []).map((x) => (x.id === m.id ? { ...x, reactions: m.reactions } : x)),
+                    })),
+                );
+              }}
               onLeft={() => {
                 setChats((list) => list.filter((c) => c.id !== active.id));
                 setActiveId(null);

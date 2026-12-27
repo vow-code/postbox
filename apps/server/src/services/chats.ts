@@ -5,11 +5,18 @@ import type { Mailer } from "../mail/mailer.js";
 import { inviteEmail } from "../mail/templates.js";
 import { newId } from "../ids.js";
 import type { Hub } from "../realtime/hub.js";
-import type { Chat, Message, Store, User } from "../store/types.js";
+import type { Chat, Message, Reaction, Store, User } from "../store/types.js";
 import { toUserDto } from "./auth.js";
 
-export function toMessageDto(m: Message): MessageDto {
+const QUOTE_CHARS = 160;
+
+/** A message as the API shows it. Pass the quoted message and reactions when known. */
+export function toMessageDto(m: Message, replyTo?: Message | null, reactions: Reaction[] = []): MessageDto {
+  const byEmoji = new Map<string, string[]>();
+  for (const r of reactions) byEmoji.set(r.emoji, [...(byEmoji.get(r.emoji) ?? []), r.userId]);
   return {
+    replyTo: replyTo ? { id: replyTo.id, senderId: replyTo.senderId, body: replyTo.body.slice(0, QUOTE_CHARS) } : null,
+    reactions: [...byEmoji].map(([emoji, userIds]) => ({ emoji, userIds })),
     id: m.id,
     chatId: m.chatId,
     senderId: m.senderId,
@@ -127,7 +134,7 @@ export class ChatService {
   async listMessages(me: User, chatId: string, opts: { before?: string; limit: number }): Promise<MessageDto[]> {
     await this.requireMember(chatId, me.id);
     const messages = await this.store.listMessages(chatId, opts);
-    return messages.map(toMessageDto);
+    return this.enrich(messages);
   }
 
   /**
@@ -139,10 +146,14 @@ export class ChatService {
     chatId: string,
     body: string,
     clientId?: string,
+    replyToId?: string,
   ): Promise<{ message: MessageDto; created: boolean }> {
     if (!this.sendsByUser.take(me.id)) throw new HttpError(429, "You're sending messages very fast. Wait a moment.");
     // The member list is needed for delivery anyway, so it doubles as the access check.
     const members = await this.membersIncluding(chatId, me.id);
+    // A quote must point at a message in the same chat (one extra lookup, only when replying).
+    const quoted = replyToId ? await this.store.findMessage(chatId, replyToId) : null;
+    if (replyToId && !quoted) throw new HttpError(400, "The message you're replying to isn't in this chat.");
     const { message, created } = await this.store.addMessage({
       id: newId("msg"),
       chatId,
@@ -150,10 +161,11 @@ export class ChatService {
       body,
       clientId: clientId ?? null,
       kind: "user",
+      replyToId: replyToId ?? null,
       createdAt: new Date(),
     });
     if (message.chatId !== chatId) throw new HttpError(409, "That message id was already used in another chat.");
-    const dto = toMessageDto(message);
+    const dto = toMessageDto(message, quoted);
     if (created) this.hub.sendTo(members, { type: "message.created", message: dto });
     return { message: dto, created };
   }
@@ -186,7 +198,7 @@ export class ChatService {
     const rows = await this.store.listMessagesSince(me.id, since, limit + 1);
     const hasMore = Boolean(since) && rows.length > limit;
     const page = since ? rows.slice(0, limit) : rows.slice(-limit);
-    return { messages: page.map(toMessageDto), hasMore };
+    return { messages: await this.enrich(page), hasMore };
   }
 
   /**
@@ -203,6 +215,38 @@ export class ChatService {
     const members = await this.store.listMemberIds(chatId);
     if (!members.includes(userId)) throw new HttpError(404, "Chat not found.");
     return members;
+  }
+
+  /** Adds quotes and reactions to a page of messages: one query each per chat, not per message. */
+  private async enrich(messages: Message[]): Promise<MessageDto[]> {
+    if (!messages.length) return [];
+    const quotedIds = new Map<string, Set<string>>();
+    for (const m of messages) {
+      if (!m.replyToId) continue;
+      const set = quotedIds.get(m.chatId) ?? new Set<string>();
+      set.add(m.replyToId);
+      quotedIds.set(m.chatId, set);
+    }
+    const quoted = new Map<string, Message>();
+    for (const [chatId, ids] of quotedIds) {
+      for (const q of await this.store.findMessagesByIds(chatId, [...ids])) quoted.set(q.id, q);
+    }
+    const reactions = await this.store.listReactions(messages.map((m) => m.id));
+    const byMessage = new Map<string, Reaction[]>();
+    for (const r of reactions) byMessage.set(r.messageId, [...(byMessage.get(r.messageId) ?? []), r]);
+    return messages.map((m) => toMessageDto(m, m.replyToId ? (quoted.get(m.replyToId) ?? null) : null, byMessage.get(m.id)));
+  }
+
+  /** Sets or clears your reaction on a message and tells the chat. */
+  async react(me: User, chatId: string, messageId: string, emoji: string | null) {
+    const members = await this.membersIncluding(chatId, me.id);
+    const message = await this.store.findMessage(chatId, messageId);
+    if (!message || message.kind === "system") throw new HttpError(404, "Message not found.");
+    if (!this.receiptsByUser.take(me.id)) throw new HttpError(429, "Too many updates. Wait a moment.");
+    await this.store.setReaction(messageId, me.id, emoji);
+    const { reactions } = toMessageDto(message, null, await this.store.listReactions([messageId]));
+    this.hub.sendTo(members, { type: "reactions.updated", chatId, messageId, reactions });
+    return reactions;
   }
 
   // ---- Group admin (day 21) ----
@@ -227,6 +271,7 @@ export class ChatService {
       body,
       clientId: null,
       kind: "system",
+      replyToId: null,
       createdAt: new Date(),
     });
     this.hub.sendTo(to, { type: "message.created", message: toMessageDto(message) });

@@ -57,6 +57,13 @@
       "when": 1798372509895,
       "tag": "0007_group_admin",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798372842607,
+      "tag": "0008_replies_reactions",
+      "breakpoints": true
     }
   ]
 }

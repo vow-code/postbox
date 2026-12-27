@@ -45,7 +45,7 @@ The hard problem every messenger has to solve, and a strong interview story.
 ## Phase 7: Messenger features (days 21 to 25)
 
 - [x] **Day 21** Group admin: add or remove members, rename, leave, system messages.
-- [ ] **Day 22** Replies that quote a message, and emoji reactions.
+- [x] **Day 22** Replies that quote a message, and emoji reactions.
 - [ ] **Day 23** Edit and delete for everyone, within a time window.
 - [ ] **Day 24** Full text search across your messages (Postgres `tsvector`).
 - [ ] **Day 25** Block and report, and choose who can start a chat with you.

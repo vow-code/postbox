@@ -1,6 +1,7 @@
 import {
   AddMembersBody,
   ReactionBody,
+  EditMessageBody,
   RenameChatBody,
   SetRoleBody,
   CatchUpBody,
@@ -75,6 +76,17 @@ export async function chatRoutes(app: FastifyInstance, ctx: AppContext) {
     if (!ctx.suggest) throw new HttpError(404, "Suggested replies aren't switched on for this server.");
     return ctx.suggest.suggest(req.user!, req.params.id);
   });
+
+  /** Edit your own message (for 15 minutes after sending). */
+  app.patch<{ Params: { id: string; messageId: string } }>("/api/chats/:id/messages/:messageId", auth, async (req) => {
+    const { body } = parse(EditMessageBody, req.body);
+    return ctx.chats.editMessage(req.user!, req.params.id, req.params.messageId, body);
+  });
+
+  /** Delete your own message for everyone (for an hour after sending). */
+  app.delete<{ Params: { id: string; messageId: string } }>("/api/chats/:id/messages/:messageId", auth, async (req) =>
+    ctx.chats.deleteMessage(req.user!, req.params.id, req.params.messageId),
+  );
 
   /** React to a message (one emoji per person; sending another replaces it). */
   app.put<{ Params: { id: string; messageId: string } }>("/api/chats/:id/messages/:messageId/reaction", auth, async (req) => {

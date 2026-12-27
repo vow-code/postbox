@@ -87,10 +87,13 @@ export class DigestService {
     if (unread.length === 0) return false;
     // Claim first, so two servers never both email the same person.
     if (!(await this.store.claimDigest(user.id, now, notBefore, unread.at(-1)!.id))) return false;
+    // Messages deleted for everyone aren't mentioned (the cursor still moves past them).
+    const visible = unread.filter((m) => !m.deletedAt);
+    if (visible.length === 0) return false;
 
     const byChat = new Map<string, Message[]>();
-    for (const m of unread) byChat.set(m.chatId, [...(byChat.get(m.chatId) ?? []), m]);
-    const senderIds = [...new Set(unread.map((m) => m.senderId))];
+    for (const m of visible) byChat.set(m.chatId, [...(byChat.get(m.chatId) ?? []), m]);
+    const senderIds = [...new Set(visible.map((m) => m.senderId))];
     const senders = new Map((await this.store.findUsersByIds(senderIds)).map((u) => [u.id, u.displayName]));
 
     // Most recently active chats first.
@@ -108,7 +111,7 @@ export class DigestService {
       });
     }
     await this.mailer.send(
-      digestEmail(user.email, user.displayName, unread.length, chats, { app: this.opts.appUrl, unsubscribe: this.unsubscribeUrl(user.id) }, frequency),
+      digestEmail(user.email, user.displayName, visible.length, chats, { app: this.opts.appUrl, unsubscribe: this.unsubscribeUrl(user.id) }, frequency),
     );
     return true;
   }

@@ -360,6 +360,17 @@ export class PostgresStore implements Store {
       .orderBy(asc(messageReactions.createdAt));
   }
 
+  async updateMessage(chatId: string, messageId: string, change: { body: string; editedAt: Date } | { deletedAt: Date }) {
+    const set = "deletedAt" in change ? { body: "", deletedAt: change.deletedAt } : change;
+    const [row] = await this.db
+      .update(messages)
+      .set(set)
+      .where(and(eq(messages.chatId, chatId), eq(messages.id, messageId)))
+      .returning();
+    if (row && "deletedAt" in change) await this.db.delete(messageReactions).where(eq(messageReactions.messageId, messageId));
+    return row ?? null;
+  }
+
   async findMessage(chatId: string, messageId: string) {
     const [row] = await this.db
       .select()

@@ -86,6 +86,9 @@ export const messages = pgTable(
     kind: text("kind", { enum: ["user", "system"] }).notNull().default("user"),
     /** The message this one quotes. Plain text, not a foreign key: a quoted message can be deleted. */
     replyToId: text("reply_to_id"),
+    editedAt: timestamp("edited_at", { withTimezone: true }),
+    /** Deleted for everyone: the body is erased, the row stays so replies and receipts still line up. */
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

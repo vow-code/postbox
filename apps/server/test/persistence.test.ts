@@ -20,7 +20,9 @@ describe("persistence", () => {
       { id: newId("cht"), kind: "direct", name: null, createdBy: asha.id, createdAt: new Date(), directKey },
       [asha.id, ravi.id],
     );
-    await store.addMessage({ id: newId("msg"), chatId: chat.id, senderId: asha.id, body: "still here?", clientId: null, kind: "user", replyToId: null, createdAt: new Date() });
+    await store.addMessage({ id: newId("msg"), chatId: chat.id, senderId: asha.id, body: "still here?", clientId: null, kind: "user", replyToId: null,
+      editedAt: null,
+      deletedAt: null, createdAt: new Date() });
     await first.close();
 
     // "Restart": open the same folder again. Migrations are a no-op the second time.

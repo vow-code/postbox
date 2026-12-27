@@ -21,6 +21,7 @@ export async function buildTranscript(
   let size = 0;
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i]!;
+    if (m.deletedAt) continue; // deleted for everyone: not shown to the AI either
     const time = m.createdAt.toISOString().slice(11, 16);
     const line =
       m.kind === "system"

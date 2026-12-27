@@ -184,10 +184,23 @@ export interface MessageDto {
   /** "system" for group events (added, removed, left, renamed); the body is then a description. */
   kind: "user" | "system";
   /** The message this one replies to, with enough to show a quote. */
-  replyTo: { id: string; senderId: string; body: string } | null;
+  replyTo: { id: string; senderId: string; body: string; deleted: boolean } | null;
   /** Emoji reactions, one per person. */
   reactions: ReactionDto[];
+  /** When the sender last edited it, if they did. */
+  editedAt: string | null;
+  /** Deleted for everyone: the body is then empty. */
+  deleted: boolean;
 }
+
+/** How long after sending a message its sender can still edit it, or delete it for everyone. */
+export const EDIT_WINDOW_MS = 15 * 60_000;
+export const DELETE_WINDOW_MS = 60 * 60_000;
+
+export const EditMessageBody = z.object({
+  body: z.string().trim().min(1, "Message is empty").max(4000),
+});
+export type EditMessageBody = z.infer<typeof EditMessageBody>;
 
 export interface ReactionDto {
   emoji: string;
@@ -283,6 +296,8 @@ export type ServerEvent =
   | { type: "chat.updated"; chat: ChatDto }
   /** You were removed from a chat, or left it on another device. */
   | { type: "chat.removed"; chatId: string }
+  /** A message was edited or deleted for everyone. */
+  | { type: "message.updated"; message: MessageDto }
   /** A message's reactions changed. */
   | { type: "reactions.updated"; chatId: string; messageId: string; reactions: ReactionDto[] }
   /** Someone is typing in a chat. Not stored; it expires on the client after a few seconds. */

@@ -45,6 +45,10 @@ export const api = {
     call<MessageDto[]>("GET", `/api/chats/${chatId}/messages${before ? `?before=${before}` : ""}`),
   send: (chatId: string, body: string, clientId: string, replyToId?: string) =>
     call<MessageDto>("POST", `/api/chats/${chatId}/messages`, { body, clientId, replyToId }),
+  editMessage: (chatId: string, messageId: string, body: string) =>
+    call<MessageDto>("PATCH", `/api/chats/${chatId}/messages/${messageId}`, { body }),
+  deleteMessage: (chatId: string, messageId: string) =>
+    call<MessageDto>("DELETE", `/api/chats/${chatId}/messages/${messageId}`),
   react: (chatId: string, messageId: string, emoji: string | null) =>
     emoji
       ? call<ReactionDto[]>("PUT", `/api/chats/${chatId}/messages/${messageId}/reaction`, { emoji })

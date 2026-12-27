@@ -2,7 +2,7 @@ import type { AuthResponse, ChatDto, MessageDto, PresenceDto, ServerEvent, UserD
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, type Realtime, api, connectRealtime } from "./api";
 import { TYPING_TTL_MS, typingNow } from "./presence";
-import { type LocalMessage, mergeHistory, newClientId, pendingMessage, reconcile, setStatus, withReaction, withRetry } from "./outbox";
+import { type LocalMessage, mergeHistory, newClientId, pendingMessage, reconcile, setStatus, applyUpdate, withReaction, withRetry } from "./outbox";
 import { ChatView } from "./components/ChatView";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { NewChat } from "./components/NewChat";
@@ -156,6 +156,15 @@ function Messenger({
           ),
         );
       }
+      if (e.type === "message.updated") {
+        const m = e.message;
+        setMessages((all) => {
+          const list = all[m.chatId];
+          if (!list) return all;
+          return { ...all, [m.chatId]: applyUpdate(list, m) };
+        });
+        setChats((list) => list.map((c) => (c.lastMessage?.id === m.id ? { ...c, lastMessage: m } : c)));
+      }
       if (e.type === "reactions.updated") {
         setMessages((all) => {
           const list = all[e.chatId];
@@ -218,6 +227,15 @@ function Messenger({
           });
           if (!hasMore || !missed.length) break;
           since = missed.at(-1)!.id;
+        }
+        // Edits, deletes and reactions on older messages aren't in the sync feed,
+        // so reload the open chat's latest page, and other chats when next opened.
+        const open = activeRef.current;
+        loaded.current = new Set(open ? [open] : []);
+        if (open) {
+          const history = await api.messages(open);
+          // The fresh page replaces the cached copy; only messages still sending are kept.
+          setMessages((all) => ({ ...all, [open]: mergeHistory(history, (all[open] ?? []).filter((m) => m.status)) }));
         }
       } catch {
         // The next reconnect tries again.
@@ -349,7 +367,11 @@ function Messenger({
                 {typingNow(typing[c.id]).length > 0 ? (
                   <span className="small typing">typing…</span>
                 ) : (
-                  <span className="muted small">{c.lastMessage?.body ?? (c.kind === "group" ? "Group created" : "New chat")}</span>
+                  <span className="muted small">
+                    {c.lastMessage?.deleted
+                      ? "This message was deleted"
+                      : (c.lastMessage?.body ?? (c.kind === "group" ? "Group created" : "New chat"))}
+                  </span>
                 )}
               </button>
             </li>
@@ -391,6 +413,15 @@ function Messenger({
               onTyping={() => realtime.current?.send({ type: "typing", chatId: active.id })}
               onSend={(body, replyTo) => void sendMessage(active.id, body, undefined, replyTo)}
               onRetry={(m) => void sendMessage(active.id, m.body, m.clientId!, m.replyTo)}
+              onEdit={async (m, body) => {
+                const saved = await api.editMessage(active.id, m.id, body);
+                setMessages((all) => ({ ...all, [saved.chatId]: applyUpdate(all[saved.chatId] ?? [], saved) }));
+              }}
+              onDelete={async (m) => {
+                const saved = await api.deleteMessage(active.id, m.id);
+                setMessages((all) => ({ ...all, [saved.chatId]: applyUpdate(all[saved.chatId] ?? [], saved) }));
+                setChats((list) => list.map((c) => (c.lastMessage?.id === saved.id ? { ...c, lastMessage: saved } : c)));
+              }}
               onReact={(m, emoji) => {
                 const chatId = active.id;
                 // Show it at once; the server's reactions.updated event confirms (or corrects) it.

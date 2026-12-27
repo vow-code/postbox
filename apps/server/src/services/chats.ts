@@ -1,4 +1,4 @@
-import type { ChatDto, MessageDto } from "@postbox/shared";
+import { type ChatDto, DELETE_WINDOW_MS, EDIT_WINDOW_MS, type MessageDto } from "@postbox/shared";
 import { RateLimiter } from "../auth/rate-limit.js";
 import { HttpError } from "../errors.js";
 import type { Mailer } from "../mail/mailer.js";
@@ -15,7 +15,11 @@ export function toMessageDto(m: Message, replyTo?: Message | null, reactions: Re
   const byEmoji = new Map<string, string[]>();
   for (const r of reactions) byEmoji.set(r.emoji, [...(byEmoji.get(r.emoji) ?? []), r.userId]);
   return {
-    replyTo: replyTo ? { id: replyTo.id, senderId: replyTo.senderId, body: replyTo.body.slice(0, QUOTE_CHARS) } : null,
+    replyTo: replyTo
+      ? { id: replyTo.id, senderId: replyTo.senderId, body: replyTo.body.slice(0, QUOTE_CHARS), deleted: !!replyTo.deletedAt }
+      : null,
+    editedAt: m.editedAt?.toISOString() ?? null,
+    deleted: !!m.deletedAt,
     reactions: [...byEmoji].map(([emoji, userIds]) => ({ emoji, userIds })),
     id: m.id,
     chatId: m.chatId,
@@ -153,7 +157,7 @@ export class ChatService {
     const members = await this.membersIncluding(chatId, me.id);
     // A quote must point at a message in the same chat (one extra lookup, only when replying).
     const quoted = replyToId ? await this.store.findMessage(chatId, replyToId) : null;
-    if (replyToId && !quoted) throw new HttpError(400, "The message you're replying to isn't in this chat.");
+    if (replyToId && (!quoted || quoted.deletedAt)) throw new HttpError(400, "The message you're replying to isn't in this chat.");
     const { message, created } = await this.store.addMessage({
       id: newId("msg"),
       chatId,
@@ -162,6 +166,8 @@ export class ChatService {
       clientId: clientId ?? null,
       kind: "user",
       replyToId: replyToId ?? null,
+      editedAt: null,
+      deletedAt: null,
       createdAt: new Date(),
     });
     if (message.chatId !== chatId) throw new HttpError(409, "That message id was already used in another chat.");
@@ -241,12 +247,49 @@ export class ChatService {
   async react(me: User, chatId: string, messageId: string, emoji: string | null) {
     const members = await this.membersIncluding(chatId, me.id);
     const message = await this.store.findMessage(chatId, messageId);
-    if (!message || message.kind === "system") throw new HttpError(404, "Message not found.");
+    if (!message || message.kind === "system" || message.deletedAt) throw new HttpError(404, "Message not found.");
     if (!this.receiptsByUser.take(me.id)) throw new HttpError(429, "Too many updates. Wait a moment.");
     await this.store.setReaction(messageId, me.id, emoji);
     const { reactions } = toMessageDto(message, null, await this.store.listReactions([messageId]));
     this.hub.sendTo(members, { type: "reactions.updated", chatId, messageId, reactions });
     return reactions;
+  }
+
+  /** Edit your own message within EDIT_WINDOW_MS of sending it. */
+  async editMessage(me: User, chatId: string, messageId: string, body: string, now = new Date()) {
+    const { members, message } = await this.ownMessage(me, chatId, messageId);
+    if (now.getTime() - message.createdAt.getTime() > EDIT_WINDOW_MS) {
+      throw new HttpError(403, "Messages can only be edited for 15 minutes after sending.");
+    }
+    if (message.body === body) return (await this.enrich([message]))[0]!;
+    const updated = await this.store.updateMessage(chatId, messageId, { body, editedAt: now });
+    return this.announceChange(members, updated!);
+  }
+
+  /** Delete your own message for everyone within DELETE_WINDOW_MS of sending it. */
+  async deleteMessage(me: User, chatId: string, messageId: string, now = new Date()) {
+    const { members, message } = await this.ownMessage(me, chatId, messageId);
+    if (now.getTime() - message.createdAt.getTime() > DELETE_WINDOW_MS) {
+      throw new HttpError(403, "Messages can only be deleted for everyone within an hour of sending.");
+    }
+    const updated = await this.store.updateMessage(chatId, messageId, { deletedAt: now });
+    return this.announceChange(members, updated!);
+  }
+
+  private async ownMessage(me: User, chatId: string, messageId: string) {
+    if (!this.sendsByUser.take(me.id)) throw new HttpError(429, "You're changing messages very fast. Wait a moment.");
+    const members = await this.membersIncluding(chatId, me.id);
+    const message = await this.store.findMessage(chatId, messageId);
+    if (!message || message.kind === "system") throw new HttpError(404, "Message not found.");
+    if (message.senderId !== me.id) throw new HttpError(403, "You can only change your own messages.");
+    if (message.deletedAt) throw new HttpError(409, "That message was deleted.");
+    return { members, message };
+  }
+
+  private async announceChange(members: string[], message: Message) {
+    const [dto] = await this.enrich([message]);
+    this.hub.sendTo(members, { type: "message.updated", message: dto! });
+    return dto!;
   }
 
   // ---- Group admin (day 21) ----
@@ -272,6 +315,8 @@ export class ChatService {
       clientId: null,
       kind: "system",
       replyToId: null,
+      editedAt: null,
+      deletedAt: null,
       createdAt: new Date(),
     });
     this.hub.sendTo(to, { type: "message.created", message: toMessageDto(message) });

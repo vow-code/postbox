@@ -1,4 +1,12 @@
-import type { CatchUpResponse, ChatDto, PresenceDto, SuggestRepliesResponse, UserDto } from "@postbox/shared";
+import {
+  type CatchUpResponse,
+  type ChatDto,
+  DELETE_WINDOW_MS,
+  EDIT_WINDOW_MS,
+  type PresenceDto,
+  type SuggestRepliesResponse,
+  type UserDto,
+} from "@postbox/shared";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { handleOf } from "../handle";
 import { GroupInfo } from "./GroupInfo";
@@ -18,6 +26,8 @@ export function ChatView({
   onSend,
   onRetry,
   onReact = () => {},
+  onEdit = async () => {},
+  onDelete = async () => {},
   onTyping = () => {},
   catchUp,
   onLeft = () => {},
@@ -32,6 +42,9 @@ export function ChatView({
   onRetry: (message: LocalMessage) => void;
   /** Toggle your reaction: the same emoji again removes it. */
   onReact?: (message: LocalMessage, emoji: string) => void;
+  /** Your own message, within the edit window. Rejects with a message to show on failure. */
+  onEdit?: (message: LocalMessage, body: string) => Promise<void>;
+  onDelete?: (message: LocalMessage) => Promise<void>;
   onTyping?: () => void;
   onLeft?: () => void;
   /** Present when the server has "Catch me up" switched on. */
@@ -65,10 +78,33 @@ export function ChatView({
   const [draft, setDraft] = useState("");
   const [replyTo, setReplyTo] = useState<LocalMessage | null>(null);
   const [picking, setPicking] = useState<string | null>(null); // message id with the emoji picker open
+  const [editing, setEditing] = useState<LocalMessage | null>(null);
+  const [changeError, setChangeError] = useState<string | null>(null);
   useEffect(() => {
     setReplyTo(null);
     setPicking(null);
+    setEditing(null);
+    setChangeError(null);
   }, [chat.id]);
+  const age = (m: LocalMessage) => Date.now() - new Date(m.createdAt).getTime();
+
+  function startEdit(m: LocalMessage) {
+    setReplyTo(null);
+    setEditing(m);
+    setDraft(m.body);
+    setChangeError(null);
+    inputRef.current?.focus();
+  }
+
+  async function remove(m: LocalMessage) {
+    if (!window.confirm("Delete this message for everyone?")) return;
+    setChangeError(null);
+    try {
+      await onDelete(m);
+    } catch (e) {
+      setChangeError(e instanceof Error ? e.message : "Couldn't delete that message.");
+    }
+  }
   const lastTypingSent = useRef(0);
   // Re-render each minute so "last seen 5 min ago" stays true.
   const [, tick] = useState(0);
@@ -141,9 +177,21 @@ export function ChatView({
     e.preventDefault();
     const body = draft.trim();
     if (!body) return;
+    if (editing) {
+      const target = editing;
+      setChangeError(null);
+      onEdit(target, body).then(
+        () => {
+          setEditing(null);
+          setDraft("");
+        },
+        (err) => setChangeError(err instanceof Error ? err.message : "Couldn't save the edit."),
+      );
+      return;
+    }
     setDraft("");
     lastTypingSent.current = 0;
-    const quote = replyTo ? { id: replyTo.id, senderId: replyTo.senderId, body: replyTo.body.slice(0, 160) } : null;
+    const quote = replyTo ? { id: replyTo.id, senderId: replyTo.senderId, body: replyTo.body.slice(0, 160), deleted: false } : null;
     setReplyTo(null);
     onSend(body, quote); // shows at once; delivery state appears on the bubble
   }
@@ -225,14 +273,19 @@ export function ChatView({
           return (
             <div key={m.id} className={`bubble ${mine ? "mine" : ""} ${m.status ?? ""}`}>
               {!mine && chat.kind === "group" && <div className="sender">{names.get(m.senderId)}</div>}
-              {m.replyTo && (
+              {m.replyTo && !m.deleted && (
                 <div className="quote">
                   <div className="sender">{m.replyTo.senderId === me.id ? "You" : (names.get(m.replyTo.senderId) ?? "Someone")}</div>
-                  <div className="quote-body">{m.replyTo.body}</div>
+                  <div className="quote-body">{m.replyTo.deleted ? <em>Deleted message</em> : m.replyTo.body}</div>
                 </div>
               )}
-              <div>{m.body}</div>
+              {m.deleted ? (
+                <div className="deleted">{mine ? "You deleted this message" : "This message was deleted"}</div>
+              ) : (
+                <div>{m.body}</div>
+              )}
               <div className="meta">
+                {m.editedAt && !m.deleted && <span title={`Edited ${time(m.editedAt)}`}>edited · </span>}
                 {time(m.createdAt)}
                 {mine && m.status === "pending" && <span title="Sending"> · sending…</span>}
                 {mine &&
@@ -262,13 +315,17 @@ export function ChatView({
                   ))}
                 </div>
               )}
-              {!m.status && (
+              {!m.status && !m.deleted && (
                 <div className="bubble-actions">
                   <button
                     type="button"
                     className="link tiny"
                     aria-label="Reply"
                     onClick={() => {
+                      if (editing) {
+                        setEditing(null);
+                        setDraft("");
+                      }
                       setReplyTo(m);
                       inputRef.current?.focus();
                     }}
@@ -284,6 +341,16 @@ export function ChatView({
                   >
                     ☺ React
                   </button>
+                  {mine && age(m) < EDIT_WINDOW_MS && (
+                    <button type="button" className="link tiny" aria-label="Edit" onClick={() => startEdit(m)}>
+                      ✎ Edit
+                    </button>
+                  )}
+                  {mine && age(m) < DELETE_WINDOW_MS && (
+                    <button type="button" className="link tiny danger" aria-label="Delete" onClick={() => void remove(m)}>
+                      Delete
+                    </button>
+                  )}
                 </div>
               )}
               {picking === m.id && (
@@ -333,6 +400,27 @@ export function ChatView({
             ))}
         </div>
       )}
+      {changeError && <div className="error small composer-error">{changeError}</div>}
+      {editing && (
+        <div className="replying">
+          <div className="quote">
+            <div className="sender">Editing your message</div>
+            <div className="quote-body">{editing.body}</div>
+          </div>
+          <button
+            type="button"
+            className="link"
+            aria-label="Cancel edit"
+            onClick={() => {
+              setEditing(null);
+              setDraft("");
+              setChangeError(null);
+            }}
+          >
+            ×
+          </button>
+        </div>
+      )}
       {replyTo && (
         <div className="replying">
           <div className="quote">
@@ -346,7 +434,7 @@ export function ChatView({
       )}
       <form className="composer" onSubmit={send}>
         <input ref={inputRef} value={draft} onChange={(e) => edit(e.target.value)} placeholder="Type a message" maxLength={4000} />
-        <button disabled={!draft.trim()}>Send</button>
+        <button disabled={!draft.trim()}>{editing ? "Save" : "Send"}</button>
       </form>
     </section>
   );

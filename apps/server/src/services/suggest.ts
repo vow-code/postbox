@@ -62,7 +62,7 @@ export class SuggestService {
     const chat = await this.store.findChatById(chatId);
     if (!chat || !(await this.store.isMember(chatId, me.id))) throw new HttpError(404, "Chat not found.");
     const messages = await this.store.listMessages(chatId, { limit: CONTEXT_MESSAGES });
-    const last = messages.filter((m) => m.kind !== "system").at(-1);
+    const last = messages.filter((m) => m.kind !== "system" && !m.deletedAt).at(-1);
     // Only when someone else spoke last: there's nothing to reply to otherwise.
     if (!last || last.senderId === me.id) return { suggestions: [], provider: this.llm.name };
 

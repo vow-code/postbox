@@ -30,7 +30,7 @@ describe.each(storeKinds)("quoted replies (%s store)", (kind) => {
     const question = await say(asha.token, "Dinner Friday at 8?");
     await tab.next("message.created");
     const answer = await say(ravi.token, "Yes!", question.id);
-    expect(answer.replyTo).toEqual({ id: question.id, senderId: asha.user.id, body: "Dinner Friday at 8?" });
+    expect(answer.replyTo).toEqual({ id: question.id, senderId: asha.user.id, body: "Dinner Friday at 8?", deleted: false });
     expect((await tab.next("message.created")).message.replyTo?.id).toBe(question.id);
     expect((await history()).at(-1).replyTo.body).toBe("Dinner Friday at 8?");
   });

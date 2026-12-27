@@ -4,7 +4,7 @@
 
 Phone numbers are personal. Sharing one to join a group chat with a club, a class or people you just met shouldn't be the price of talking. In Postbox you sign in with a code sent to your email, pick an @username, and start chats by @username. To bring in someone new, type their email: they get an invite, and the chat is waiting for them the first time they sign in.
 
-> Status: **day 22 of a 30 day build**, pushed daily. See [the roadmap](docs/ROADMAP.md).
+> Status: **day 23 of a 30 day build**, pushed daily. See [the roadmap](docs/ROADMAP.md).
 
 ## What works today
 
@@ -31,10 +31,11 @@ Phone numbers are personal. Sharing one to join a group chat with a club, a clas
 - Security pass (day 20): security headers and a Content-Security-Policy, per-person limits on sending, new chats, profile changes and sockets, a production dependency audit in CI, and a short threat model in [docs/SECURITY.md](docs/SECURITY.md). A scheduled workflow can keep the free deploy awake for demos once you set one repository variable.
 - Group admin (day 21): the creator is the first admin; admins add and remove people, rename the group and make others admins; anyone can leave. Each change posts a system message in the chat, removed people lose access at once (their open app is told), and a group is never left without an admin.
 - Replies and reactions (day 22): reply to a message to quote it, and react with an emoji (one per person; tap again to remove it). Both update live for everyone in the chat, and history loads quotes and reactions in one query per page, not one per message.
+- Edit and delete for everyone (day 23): fix a message for 15 minutes after sending, or delete it for everyone within an hour. A deleted message's text is erased on the server (the row stays so replies and read ticks still line up), its reactions go, quotes of it say so, and it's left out of AI summaries and email digests. Changes reach everyone live, and a reconnecting app reloads the open chat so it doesn't miss edits made while it was offline.
 - Message history with cursor pagination.
 - Postgres storage (day 2) with versioned SQL migrations that run on startup. Locally it uses PGlite, a real Postgres engine built into the app, so there's nothing to install; in production it connects to any Postgres via `DATABASE_URL`.
 - A responsive React web app, and a dev inbox panel that shows "sent" emails so you can demo several users without real inboxes.
-- 195 tests locally and 267 in CI. The server's behaviour tests run against the in-memory store, PGlite, and in CI a real Postgres server, so the stores can't drift apart. CI also runs two server instances against a real Redis.
+- 204 tests locally and 280 in CI. The server's behaviour tests run against the in-memory store, PGlite, and in CI a real Postgres server, so the stores can't drift apart. CI also runs two server instances against a real Redis.
 
 ## Architecture
 
@@ -145,6 +146,8 @@ npm start           # runs the production build; the API also serves the web app
 | POST | `/api/chats/:id/leave` | Leave a group. |
 | GET | `/api/chats/:id/messages` | `?limit=50&before=<messageId>` oldest to newest. |
 | POST | `/api/chats/:id/messages` | `{ body, clientId?, replyToId? }` sends a message and pushes it to members. Repeating a `clientId` returns the original (200) instead of a duplicate; `replyToId` quotes a message from the same chat. |
+| PATCH | `/api/chats/:id/messages/:messageId` | `{ body }` edits your own message (within 15 minutes). |
+| DELETE | `/api/chats/:id/messages/:messageId` | Deletes your own message for everyone (within an hour). |
 | PUT | `/api/chats/:id/messages/:messageId/reaction` | `{ emoji }` sets your reaction (one emoji; replaces your earlier one). |
 | DELETE | `/api/chats/:id/messages/:messageId/reaction` | Removes your reaction. |
 | POST | `/api/chats/:id/receipts` | `{ deliveredUpTo?, readUpTo? }` moves your markers forward (never back); members get `receipt.updated`. |
@@ -153,7 +156,7 @@ npm start           # runs the production build; the API also serves the web app
 | POST | `/api/chats/:id/suggest-replies` | Up to three drafts replying to the latest message from someone else. Never sends anything. |
 | GET | `/api/features` | Which optional features are on, e.g. `{ catchUp: "claude" }`. |
 | GET | `/api/presence` | Online / last seen for everyone you share a chat with. |
-| GET | `/ws` | Websocket, authenticated by the session cookie. Server events: `hello`, `chat.created`, `chat.updated`, `chat.removed`, `message.created`, `reactions.updated`, `receipt.updated`, `user.updated`, `presence.updated`, `typing`. The client may send `{ type: "typing", chatId }`; anything else is ignored. |
+| GET | `/ws` | Websocket, authenticated by the session cookie. Server events: `hello`, `chat.created`, `chat.updated`, `chat.removed`, `message.created`, `message.updated`, `reactions.updated`, `receipt.updated`, `user.updated`, `presence.updated`, `typing`. The client may send `{ type: "typing", chatId }`; anything else is ignored. |
 | GET | `/api/health` | Liveness check. |
 | GET | `/api/ready` | Readiness: also checks the database (503 when it's unreachable). |
 | GET | `/api/status`, `/status` | Status as JSON, and as a public page. |

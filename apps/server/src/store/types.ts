@@ -36,6 +36,8 @@ export interface Message {
   clientId: string | null;
   kind: "user" | "system";
   replyToId: string | null;
+  editedAt: Date | null;
+  deletedAt: Date | null;
   createdAt: Date;
 }
 
@@ -141,6 +143,8 @@ export interface Store {
   findMessage(chatId: string, messageId: string): Promise<Message | null>;
   /** Messages by id within one chat (ids from elsewhere are ignored). */
   findMessagesByIds(chatId: string, ids: string[]): Promise<Message[]>;
+  /** Edits a message's body, or deletes it for everyone (erasing the body and its reactions). */
+  updateMessage(chatId: string, messageId: string, change: { body: string; editedAt: Date } | { deletedAt: Date }): Promise<Message | null>;
   /** Sets or (with null) removes a person's reaction on a message. */
   setReaction(messageId: string, userId: string, emoji: string | null): Promise<void>;
   listReactions(messageIds: string[]): Promise<Reaction[]>;

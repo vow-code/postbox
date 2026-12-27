@@ -1,7 +1,7 @@
 import type { MessageDto } from "@postbox/shared";
 import { describe, expect, it } from "vitest";
 import { ApiError } from "./api";
-import { mergeHistory, pendingMessage, reconcile, setStatus, withReaction, withRetry } from "./outbox";
+import { mergeHistory, pendingMessage, reconcile, setStatus, applyUpdate, withReaction, withRetry } from "./outbox";
 
 const saved = (id: string, clientId: string | null, body = "hi"): MessageDto => ({
   id,
@@ -12,6 +12,8 @@ const saved = (id: string, clientId: string | null, body = "hi"): MessageDto => 
   kind: "user",
   replyTo: null,
   reactions: [],
+  editedAt: null,
+  deleted: false,
   createdAt: "2026-01-01T00:00:00Z",
 });
 
@@ -64,5 +66,15 @@ describe("withReaction", () => {
       { emoji: "❤️", userIds: ["a"] },
     ]);
     expect(withReaction(r, "b", null)).toEqual([{ emoji: "❤️", userIds: ["a"] }]);
+  });
+});
+
+describe("applyUpdate", () => {
+  it("replaces the edited message and refreshes quotes of it", () => {
+    const original = saved("m1", null, "7pm");
+    const reply = { ...saved("m2", null, "ok"), replyTo: { id: "m1", senderId: "u", body: "7pm", deleted: false } };
+    const out = applyUpdate([original, reply], { ...original, body: "", deleted: true });
+    expect(out[0]).toMatchObject({ id: "m1", deleted: true });
+    expect(out[1]!.replyTo).toEqual({ id: "m1", senderId: "u", body: "", deleted: true });
   });
 });

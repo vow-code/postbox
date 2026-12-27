@@ -309,6 +309,17 @@ export class MemoryStore implements Store {
     );
   }
 
+  async updateMessage(chatId: string, messageId: string, change: { body: string; editedAt: Date } | { deletedAt: Date }) {
+    const list = this.messages.get(chatId) ?? [];
+    const i = list.findIndex((m) => m.id === messageId);
+    if (i < 0) return null;
+    const updated: Message = "deletedAt" in change ? { ...list[i]!, body: "", deletedAt: change.deletedAt } : { ...list[i]!, ...change };
+    list[i] = updated;
+    if (updated.clientId) this.byClientId.set(`${updated.senderId}:${updated.clientId}`, updated);
+    if ("deletedAt" in change) this.reactions.delete(messageId);
+    return updated;
+  }
+
   async findMessage(chatId: string, messageId: string) {
     return (this.messages.get(chatId) ?? []).find((m) => m.id === messageId) ?? null;
   }

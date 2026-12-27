@@ -119,3 +119,5 @@ button.reaction.mine { border-color: var(--brand); background: #e6f4f1; }
 @media (hover: none) { .bubble-actions { display: flex; } }
 .emoji-picker { display: flex; gap: 0.2rem; background: white; border: 1px solid #ddd; border-radius: 999px; padding: 0.2rem 0.4rem; margin-top: 0.3rem; width: max-content; }
 .emoji-picker button { background: none; padding: 0.15rem 0.3rem; font-size: 1.1rem; }
+.deleted { font-style: italic; color: #777; }
+.composer-error { padding: 0.3rem 0.75rem 0; }

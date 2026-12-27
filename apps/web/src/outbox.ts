@@ -23,6 +23,8 @@ export function pendingMessage(
   return {
     replyTo,
     reactions: [],
+    editedAt: null,
+    deleted: false,
     id: `local:${clientId}`,
     chatId,
     senderId,
@@ -94,4 +96,18 @@ export function withReaction(reactions: ReactionDto[], userId: string, emoji: st
   if (existing) existing.userIds = [...existing.userIds, userId];
   else out.push({ emoji, userIds: [userId] });
   return out;
+}
+
+/**
+ * An edit or a delete-for-everyone: replaces that message, and refreshes any
+ * quote of it in the replies below.
+ */
+export function applyUpdate(list: LocalMessage[], updated: MessageDto): LocalMessage[] {
+  return list.map((m) => {
+    if (m.id === updated.id) return { ...updated };
+    if (m.replyTo?.id === updated.id) {
+      return { ...m, replyTo: { ...m.replyTo, body: updated.body.slice(0, 160), deleted: updated.deleted } };
+    }
+    return m;
+  });
 }

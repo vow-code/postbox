@@ -1,6 +1,7 @@
-import { CreateChatBody, ListMessagesQuery, SendMessageBody } from "@postbox/shared";
+import { CreateChatBody, ListMessagesQuery, SendMessageBody, parseRecipient } from "@postbox/shared";
 import type { FastifyInstance } from "fastify";
 import type { AppContext } from "../context.js";
+import { HttpError } from "../errors.js";
 import { parse } from "../validate.js";
 
 export async function chatRoutes(app: FastifyInstance, ctx: AppContext) {
@@ -9,8 +10,15 @@ export async function chatRoutes(app: FastifyInstance, ctx: AppContext) {
   app.get("/api/chats", auth, async (req) => ctx.chats.listChats(req.user!));
 
   app.post("/api/chats", auth, async (req, reply) => {
-    const { emails, name } = parse(CreateChatBody, req.body);
-    const { chat, created } = await ctx.chats.createChat(req.user!, emails, name);
+    const { to = [], emails = [], name } = parse(CreateChatBody, req.body);
+    const recipients = [...to.map(parseRecipient), ...emails.map((email) => ({ email }))];
+    const bad = recipients.find((r) => "error" in r);
+    if (bad && "error" in bad) throw new HttpError(400, bad.error);
+    const { chat, created } = await ctx.chats.createChat(
+      req.user!,
+      recipients as Array<{ username: string } | { email: string }>,
+      name,
+    );
     return reply.code(created ? 201 : 200).send(chat);
   });
 

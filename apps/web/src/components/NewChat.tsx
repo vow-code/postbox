@@ -3,10 +3,10 @@ import { api } from "../api";
 import type { ChatDto } from "@postbox/shared";
 
 export function NewChat({ onCreated, onCancel }: { onCreated: (chat: ChatDto) => void; onCancel: () => void }) {
-  const [emails, setEmails] = useState("");
+  const [people, setPeople] = useState("");
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const list = emails
+  const list = people
     .split(/[\s,;]+/)
     .map((e) => e.trim())
     .filter(Boolean);
@@ -24,14 +24,14 @@ export function NewChat({ onCreated, onCancel }: { onCreated: (chat: ChatDto) =>
 
   return (
     <form className="new-chat" onSubmit={submit}>
-      <label htmlFor="emails">Who? Type one or more emails</label>
+      <label htmlFor="people">Who? Type @usernames, or emails to invite people who aren't on Postbox yet</label>
       <textarea
-        id="emails"
+        id="people"
         autoFocus
         rows={2}
-        placeholder="ravi@example.com, meera@example.com"
-        value={emails}
-        onChange={(e) => setEmails(e.target.value)}
+        placeholder="@ravi, @meera, friend@example.com"
+        value={people}
+        onChange={(e) => setPeople(e.target.value)}
       />
       {isGroup && (
         <>
@@ -39,7 +39,7 @@ export function NewChat({ onCreated, onCancel }: { onCreated: (chat: ChatDto) =>
           <input id="group-name" required value={name} onChange={(e) => setName(e.target.value)} placeholder="Weekend trip" />
         </>
       )}
-      <p className="muted small">People who haven't joined yet get an email invite, and the chat is waiting when they sign in.</p>
+      <p className="muted small">Emails are only used to send an invite. Nobody in the chat sees them.</p>
       <div className="row">
         <button disabled={list.length === 0}>{isGroup ? "Create group" : "Start chat"}</button>
         <button type="button" className="link" onClick={onCancel}>

@@ -27,16 +27,23 @@ export function signInCodeEmail(to: string, code: string, appUrl: string): MailM
  * Sent when someone adds an email that has never signed in. Says who invited
  * them (by email, which they can verify) and where to go; it never contains a code.
  */
-export function inviteEmail(to: string, inviter: { email: string; displayName: string }, chatTitle: string | null, appUrl: string): MailMessage {
+export function inviteEmail(
+  to: string,
+  inviter: { email: string; displayName: string; username?: string | null },
+  chatTitle: string | null,
+  appUrl: string,
+): MailMessage {
+  // Who invited you: their @username when they have one, so their email stays private.
+  const who = inviter.username ? `@${inviter.username}` : inviter.email;
   const what = chatTitle ? `the group "${chatTitle}"` : "a chat";
   const whatHtml = chatTitle ? `the group <strong>${escape(chatTitle)}</strong>` : "a chat";
   return {
     to,
     subject: `${inviter.displayName} added you to ${chatTitle ? `"${chatTitle}"` : "a chat"} on Postbox`,
-    text: `${inviter.displayName} (${inviter.email}) started ${what} with you on Postbox.\n\nOpen ${appUrl} and sign in with this email address (${to}) to read and reply. No phone number or password needed.\n\nIf you don't know ${inviter.email}, you can ignore this email.`,
-    html: layout(`<p><strong>${escape(inviter.displayName)}</strong> (${escape(inviter.email)}) started ${whatHtml} with you.</p>
+    text: `${inviter.displayName} (${who}) started ${what} with you on Postbox.\n\nOpen ${appUrl} and sign in with this email address (${to}) to read and reply. No phone number or password needed.\n\nIf you don't know ${who}, you can ignore this email.`,
+    html: layout(`<p><strong>${escape(inviter.displayName)}</strong> (${escape(who)}) started ${whatHtml} with you.</p>
 <p><a href="${escape(appUrl)}" style="display:inline-block;background:#0f766e;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px">Open Postbox</a></p>
 <p>Sign in with this email address (${escape(to)}) to read and reply. No phone number or password needed.</p>
-<p style="color:#71717a">If you don't know ${escape(inviter.email)}, you can ignore this email.</p>`),
+<p style="color:#71717a">If you don't know ${escape(who)}, you can ignore this email.</p>`),
   };
 }

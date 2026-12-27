@@ -1,15 +1,16 @@
 # Postbox
 
-**A WhatsApp-style messenger where your email address is your identity.** No phone number needed.
+**A WhatsApp-style messenger with no phone numbers.** Sign in with an email code, find people by @username, and nobody ever sees your email.
 
-Phone numbers are personal. Sharing one to join a group chat with a club, a class or people you just met shouldn't be the price of talking. In Postbox you sign in with a code sent to your email, and you start a chat or a group by typing people's email addresses. If someone hasn't joined yet, the chat is waiting for them the first time they sign in.
+Phone numbers are personal. Sharing one to join a group chat with a club, a class or people you just met shouldn't be the price of talking. In Postbox you sign in with a code sent to your email, pick an @username, and start chats by @username. To bring in someone new, type their email: they get an invite, and the chat is waiting for them the first time they sign in.
 
-> Status: **day 5 of a 30 day build**, pushed daily. See [the roadmap](docs/ROADMAP.md).
+> Status: **day 6 of a 30 day build**, pushed daily. See [the roadmap](docs/ROADMAP.md).
 
 ## What works today
 
 - Passwordless sign-in: enter your email, get a 6 digit code, you're in. Codes are hashed at rest, single use, expire in 10 minutes, lock after 5 wrong guesses, and requests are rate limited per email and per client IP.
-- Start a direct chat or a named group by email. Direct chats are de-duplicated, so asking twice opens the same chat.
+- @usernames (day 6): pick one after your first sign-in and start chats with `@ravi`. Emails are private: other people see your @username, or a masked hint like `ra•••@gmail.com` if you haven't picked one.
+- Start a direct chat or a named group by @username or email. Direct chats are de-duplicated, so asking twice opens the same chat.
 - Invite by email: people without an account become "invited" members, get an invite email, and see the chat as soon as they sign in. Invites are rate limited per sender and per recipient so the app can't be used to spam.
 - Sessions in an httpOnly cookie (day 4), so page scripts can never read them. Each device has its own revocable session: see where you're signed in, sign out one device, or sign out everywhere, which also disconnects open sockets at once. Cross-site requests are refused (SameSite cookies plus an Origin check).
 - Editable display names that update live for everyone you chat with.
@@ -18,7 +19,7 @@ Phone numbers are personal. Sharing one to join a group chat with a club, a clas
 - Message history with cursor pagination.
 - Postgres storage (day 2) with versioned SQL migrations that run on startup. Locally it uses PGlite, a real Postgres engine built into the app, so there's nothing to install; in production it connects to any Postgres via `DATABASE_URL`.
 - A responsive React web app, and a dev inbox panel that shows "sent" emails so you can demo several users without real inboxes.
-- 60 tests locally and 77 in CI. The server's behaviour tests run against the in-memory store, PGlite, and in CI a real Postgres server, so the stores can't drift apart.
+- 72 tests locally and 94 in CI. The server's behaviour tests run against the in-memory store, PGlite, and in CI a real Postgres server, so the stores can't drift apart.
 
 ## Architecture
 
@@ -47,6 +48,7 @@ Design choices worth knowing:
 - **One contract.** Request bodies and websocket events are defined once in `packages/shared` and checked by the TypeScript compiler on both sides.
 - **Time-sortable ids** (`msg_<time><counter><random>`) make "messages before X" pagination a string comparison in any store.
 - **Revocable sessions, not JWTs.** A random token lives in the cookie and only its HMAC is stored, so signing out takes effect immediately and a database leak can't be replayed.
+- **Private by default.** The API decides per viewer what each user looks like, so another person's email never leaves the server, not even in websocket events.
 - **No account enumeration.** Requesting a code always answers 204; a chat you're not in answers 404, the same as one that doesn't exist.
 
 ## Quick start
@@ -111,8 +113,10 @@ npm start           # runs the production build; the API also serves the web app
 | GET | `/api/me` | The signed-in user. |
 | PATCH | `/api/me` | `{ displayName }` renames you; your contacts get a `user.updated` event. |
 | GET | `/api/me/sessions` | Devices you're signed in on. |
+| PUT | `/api/me/username` | `{ username }` claims your @username (409 if taken). |
+| GET | `/api/users/:username` | Looks someone up by @username. Never returns an email. |
 | GET | `/api/chats` | Your chats, most recent activity first. |
-| POST | `/api/chats` | `{ emails, name? }` One email makes a direct chat, more makes a group (needs a name). |
+| POST | `/api/chats` | `{ to: ["@ravi", "new@example.com"], name? }` One person makes a direct chat, more makes a group (needs a name). |
 | GET | `/api/chats/:id/messages` | `?limit=50&before=<messageId>` oldest to newest. |
 | POST | `/api/chats/:id/messages` | `{ body }` sends a message and pushes it to members. |
 | GET | `/ws` | Websocket, authenticated by the session cookie. Events: `hello`, `chat.created`, `message.created`, `user.updated`. |

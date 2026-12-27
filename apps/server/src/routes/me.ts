@@ -1,21 +1,43 @@
-import { type SessionDto, UpdateMeBody } from "@postbox/shared";
+import { type SessionDto, SetUsernameBody, UpdateMeBody } from "@postbox/shared";
 import type { FastifyInstance } from "fastify";
 import { describeDevice } from "../auth/sessions.js";
 import type { AppContext } from "../context.js";
+import { HttpError } from "../errors.js";
+import type { User } from "../store/types.js";
 import { toUserDto } from "../services/auth.js";
 import { parse } from "../validate.js";
 
 export async function meRoutes(app: FastifyInstance, ctx: AppContext) {
   const auth = { preHandler: ctx.requireUser };
 
-  app.get("/api/me", auth, async (req) => toUserDto(req.user!));
+  /** Tells everyone who shares a chat with this user, each with only what they may see. */
+  async function broadcastProfile(user: User) {
+    for (const id of await ctx.store.listContactIds(user.id)) {
+      ctx.hub.sendTo([id], { type: "user.updated", user: toUserDto(user, id) });
+    }
+  }
+
+  app.get("/api/me", auth, async (req) => toUserDto(req.user!, req.user!.id));
 
   /** Change your display name; everyone you chat with sees it update live. */
   app.patch("/api/me", auth, async (req) => {
     const { displayName } = parse(UpdateMeBody, req.body);
-    const user = toUserDto(await ctx.store.updateDisplayName(req.user!.id, displayName));
-    ctx.hub.sendTo(await ctx.store.listContactIds(user.id), { type: "user.updated", user });
-    return user;
+    const user = await ctx.store.updateDisplayName(req.user!.id, displayName);
+    await broadcastProfile(user);
+    return toUserDto(user, user.id);
+  });
+
+  /** Pick or change your @username. */
+  app.put("/api/me/username", auth, async (req) => {
+    const { username } = parse(SetUsernameBody, req.body);
+    const me = req.user!;
+    const user = await ctx.store.setUsername(me.id, username);
+    if (!user) throw new HttpError(409, `@${username} is taken. Try another.`);
+    // The default display name is the start of the email; swap it for the username so the email stays private.
+    const updated =
+      user.displayName === user.email.split("@")[0] ? await ctx.store.updateDisplayName(user.id, username) : user;
+    await broadcastProfile(updated);
+    return toUserDto(updated, updated.id);
   });
 
   /** Devices you're signed in on. */

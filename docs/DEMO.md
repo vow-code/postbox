@@ -10,8 +10,8 @@ In the left window, type your email and press *Email me a code*. Read the code f
 "No passwords. Codes are hashed, single use, expire in 10 minutes, and lock after five wrong tries."
 
 **0:50 to 1:20 · Start a chat with someone who hasn't joined.**
-Press *New chat*, type a second email, start the chat and send "Hi!". Point out "Not joined yet" in the header.
-In the right window, sign in as that second email. The chat and the message are already there.
+Pick an @username when asked. Press *New chat*, type a second email (someone not on Postbox yet), start the chat and send "Hi!". Point out "Not joined yet" with a masked email in the header.
+In the right window, sign in as that second email and pick an @username. The chat and the message are already there. Point out that neither side can see the other's email.
 
 **1:20 to 1:45 · Real time.**
 Reply from the right window. It appears instantly on the left. Make a group with two emails to show groups.

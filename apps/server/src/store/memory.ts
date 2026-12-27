@@ -27,6 +27,7 @@ export class MemoryStore implements Store {
     const user: User = {
       id: newId("usr"),
       email,
+      username: null,
       displayName: email.split("@")[0] ?? email,
       joinedAt: null,
       createdAt: new Date(),
@@ -47,6 +48,20 @@ export class MemoryStore implements Store {
     const user = this.users.get(userId);
     if (!user) throw new Error(`No user ${userId}`);
     user.displayName = displayName;
+    return user;
+  }
+
+  async findUserByUsername(username: string) {
+    for (const u of this.users.values()) if (u.username === username) return u;
+    return null;
+  }
+
+  async setUsername(userId: string, username: string) {
+    const taken = await this.findUserByUsername(username);
+    if (taken && taken.id !== userId) return null;
+    const user = this.users.get(userId);
+    if (!user) throw new Error(`No user ${userId}`);
+    user.username = username;
     return user;
   }
 

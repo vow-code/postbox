@@ -31,15 +31,26 @@ export class ChatService {
   ) {}
 
   /**
-   * Starts a chat with people by email. Emails that have no account yet get an
-   * invited user record, so the chat is waiting for them when they first sign in.
-   * Asking for a direct chat that already exists returns the existing one.
+   * Starts a chat with people by @username or email. Emails that have no account
+   * yet get an invited user record, so the chat is waiting for them when they
+   * first sign in. Asking for a direct chat that already exists returns it.
    */
-  async createChat(me: User, emails: string[], name?: string): Promise<{ chat: ChatDto; created: boolean }> {
-    const others = [...new Set(emails)].filter((e) => e !== me.email);
-    if (others.length === 0) throw new HttpError(400, "Add at least one email other than your own.");
-
-    const users = await Promise.all(others.map((e) => this.store.upsertUserByEmail(e)));
+  async createChat(
+    me: User,
+    recipients: Array<{ username: string } | { email: string }>,
+    name?: string,
+  ): Promise<{ chat: ChatDto; created: boolean }> {
+    const found = await Promise.all(
+      recipients.map(async (r) => {
+        if ("email" in r) return this.store.upsertUserByEmail(r.email);
+        const user = await this.store.findUserByUsername(r.username);
+        if (!user) throw new HttpError(404, `No one on Postbox is called @${r.username}.`);
+        return user;
+      }),
+    );
+    const byId = new Map(found.filter((u) => u.id !== me.id).map((u) => [u.id, u]));
+    const users = [...byId.values()];
+    if (users.length === 0) throw new HttpError(400, "Add at least one person other than yourself.");
     const memberIds = [me.id, ...users.map((u) => u.id)];
     const isDirect = users.length === 1 && !name;
 
@@ -139,7 +150,7 @@ export class ChatService {
       id: chat.id,
       kind: chat.kind,
       title,
-      members: members.map(toUserDto),
+      members: members.map((m) => toUserDto(m, viewerId)),
       lastMessage: last ? toMessageDto(last) : null,
       createdAt: chat.createdAt.toISOString(),
     };

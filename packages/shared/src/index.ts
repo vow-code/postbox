@@ -12,6 +12,37 @@ export const Email = z
   .toLowerCase()
   .pipe(z.email({ message: "Enter a valid email address" }));
 
+/** Public handle people use to find each other: stored lower case, shown as @name. */
+export const Username = z
+  .string()
+  .trim()
+  .transform((s) => s.replace(/^@/, "").toLowerCase())
+  .pipe(
+    z
+      .string()
+      .regex(/^[a-z0-9_]{3,20}$/, "Use 3 to 20 letters, numbers or underscores")
+      .refine((u) => !RESERVED_USERNAMES.has(u), "That username is reserved"),
+  );
+
+export const RESERVED_USERNAMES = new Set(["admin", "administrator", "api", "me", "postbox", "root", "support", "system", "help"]);
+
+/**
+ * One entry in "who to chat with": an @username, or an email to invite someone
+ * who isn't on Postbox yet. A bare word counts as a username.
+ */
+export function parseRecipient(raw: string): { username: string } | { email: string } | { error: string } {
+  const value = raw.trim();
+  if (/^[^@\s]+@[^@\s]+$/.test(value)) {
+    const email = Email.safeParse(value);
+    return email.success ? { email: email.data } : { error: `"${value}" isn't a valid email` };
+  }
+  const username = Username.safeParse(value);
+  return username.success ? { username: username.data } : { error: `"${value}": ${username.error.issues[0]?.message}` };
+}
+
+export const SetUsernameBody = z.object({ username: Username });
+export type SetUsernameBody = z.infer<typeof SetUsernameBody>;
+
 export const RequestCodeBody = z.object({ email: Email });
 export type RequestCodeBody = z.infer<typeof RequestCodeBody>;
 
@@ -26,12 +57,16 @@ export const UpdateMeBody = z.object({
 });
 export type UpdateMeBody = z.infer<typeof UpdateMeBody>;
 
-export const CreateChatBody = z.object({
-  /** Everyone else in the chat. One email makes a direct chat, more makes a group. */
-  emails: z.array(Email).min(1, "Add at least one email").max(256),
-  /** Required for groups, ignored for direct chats. */
-  name: z.string().trim().min(1).max(80).optional(),
-});
+export const CreateChatBody = z
+  .object({
+    /** Everyone else in the chat, as @usernames or emails. One person makes a direct chat, more makes a group. */
+    to: z.array(z.string().trim().min(1)).max(256).optional(),
+    /** Older clients send emails only; still accepted. */
+    emails: z.array(Email).max(256).optional(),
+    /** Required for groups, ignored for direct chats. */
+    name: z.string().trim().min(1).max(80).optional(),
+  })
+  .refine((b) => (b.to?.length ?? 0) + (b.emails?.length ?? 0) > 0, "Add at least one @username or email");
 export type CreateChatBody = z.infer<typeof CreateChatBody>;
 
 export const SendMessageBody = z.object({
@@ -50,8 +85,13 @@ export type ListMessagesQuery = z.infer<typeof ListMessagesQuery>;
 
 export interface UserDto {
   id: string;
-  email: string;
   displayName: string;
+  /** Public handle without the @, or null until they pick one. */
+  username: string | null;
+  /** Only present on your own profile: other people never see your email. */
+  email?: string;
+  /** For someone without a username yet (e.g. invited by email): a masked email like "ra•••@gmail.com". */
+  emailHint?: string;
   /** False until the person signs in for the first time (they were only invited). */
   joined: boolean;
 }

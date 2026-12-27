@@ -73,13 +73,20 @@ describe("two people chatting", () => {
       body: JSON.stringify({ body: "Hi Ravi" }),
     });
 
-    // Ravi signs in for the first time, in "the second browser".
+    // Ravi signs in for the first time, in "the second browser", and picks a username first.
     sessionCookie = await signIn(ravi);
     render(<App />);
+    const picker = await screen.findByLabelText("Username");
+    expect((picker as HTMLInputElement).value).toBe(`ravi-${tag}`.replace(/[^a-z0-9_]/g, "_"));
+    fireEvent.change(picker, { target: { value: `ravi_${tag}` } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     fireEvent.click(await screen.findByRole("button", { name: new RegExp(`asha-${tag}`) }));
 
     // The chat opens with its history and a composer, instead of a blank page.
     expect(await screen.findByRole("heading", { name: `asha-${tag}` })).toBeTruthy();
+    // Asha has no username yet, so Ravi sees a masked email, never the real one.
+    expect(screen.getByText(new RegExp(`as•••@x.io`))).toBeTruthy();
+    expect(document.body.textContent).not.toContain(asha);
     await waitFor(() => expect(screen.getAllByText("Hi Ravi").length).toBeGreaterThan(1));
     expect(screen.getByPlaceholderText("Type a message")).toBeTruthy();
   });

@@ -41,7 +41,10 @@ describe.each(storeKinds)("chats by email (%s store)", (kind) => {
     expect(created.statusCode).toBe(201);
     const chat = created.json();
     expect(chat.kind).toBe("group");
-    expect(chat.members.find((m: { email: string }) => m.email === "newbie@x.io").joined).toBe(false);
+    // Other people's emails are private: the invitee shows as a masked hint.
+    const newbieMember = chat.members.find((m: { emailHint?: string }) => m.emailHint === "ne•••@x.io");
+    expect(newbieMember.joined).toBe(false);
+    expect(newbieMember.email).toBeUndefined();
 
     await t.app.inject({
       method: "POST",

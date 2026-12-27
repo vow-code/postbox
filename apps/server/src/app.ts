@@ -15,6 +15,7 @@ import { authRoutes } from "./routes/auth.js";
 import { chatRoutes } from "./routes/chats.js";
 import { meRoutes } from "./routes/me.js";
 import { realtimeRoutes } from "./routes/realtime.js";
+import { userRoutes } from "./routes/users.js";
 import { AuthService } from "./services/auth.js";
 import { ChatService } from "./services/chats.js";
 import { MemoryStore } from "./store/memory.js";
@@ -107,6 +108,7 @@ export async function buildApp({ config, store = new MemoryStore(), mailer, logg
   app.get("/api/health", async () => ({ ok: true }));
   await app.register(async (scope) => authRoutes(scope, ctx));
   await app.register(async (scope) => meRoutes(scope, ctx));
+  await app.register(async (scope) => userRoutes(scope, ctx));
   await app.register(async (scope) => chatRoutes(scope, ctx));
   await app.register(async (scope) => realtimeRoutes(scope, ctx));
 

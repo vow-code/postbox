@@ -34,9 +34,11 @@ export const api = {
   signOutEverywhere: () => call<void>("POST", "/api/auth/sign-out-everywhere"),
   me: () => call<UserDto>("GET", "/api/me"),
   updateMe: (displayName: string) => call<UserDto>("PATCH", "/api/me", { displayName }),
+  setUsername: (username: string) => call<UserDto>("PUT", "/api/me/username", { username }),
   sessions: () => call<SessionDto[]>("GET", "/api/me/sessions"),
   chats: () => call<ChatDto[]>("GET", "/api/chats"),
-  createChat: (emails: string[], name?: string) => call<ChatDto>("POST", "/api/chats", { emails, name }),
+  /** `to` holds @usernames and/or emails. */
+  createChat: (to: string[], name?: string) => call<ChatDto>("POST", "/api/chats", { to, name }),
   messages: (chatId: string, before?: string) =>
     call<MessageDto[]>("GET", `/api/chats/${chatId}/messages${before ? `?before=${before}` : ""}`),
   send: (chatId: string, body: string) => call<MessageDto>("POST", `/api/chats/${chatId}/messages`, { body }),

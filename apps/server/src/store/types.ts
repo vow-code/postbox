@@ -6,6 +6,7 @@
 export interface User {
   id: string;
   email: string;
+  username: string | null;
   displayName: string;
   /** Set the first time the person verifies a sign-in code. */
   joinedAt: Date | null;
@@ -55,6 +56,9 @@ export interface Store {
   upsertUserByEmail(email: string): Promise<User>;
   markJoined(userId: string, at: Date): Promise<User>;
   updateDisplayName(userId: string, displayName: string): Promise<User>;
+  findUserByUsername(username: string): Promise<User | null>;
+  /** Claims a username; returns null if someone else already has it. */
+  setUsername(userId: string, username: string): Promise<User | null>;
 
   // sessions (one per signed-in device)
   createSession(session: Session): Promise<Session>;

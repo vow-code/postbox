@@ -7,8 +7,26 @@ import type { Mailer } from "../mail/mailer.js";
 import { signInCodeEmail } from "../mail/templates.js";
 import type { Store, User } from "../store/types.js";
 
-export function toUserDto(user: User): UserDto {
-  return { id: user.id, email: user.email, displayName: user.displayName, joined: user.joinedAt !== null };
+/** "ravi.kumar@gmail.com" -> "ra•••@gmail.com" */
+export function maskEmail(email: string): string {
+  const [local = "", domain = ""] = email.split("@");
+  return `${local.slice(0, 2)}•••@${domain}`;
+}
+
+/**
+ * A user as `viewerId` may see them. Emails are private: you see your own,
+ * others see your @username, or a masked email if you haven't picked one yet.
+ */
+export function toUserDto(user: User, viewerId: string): UserDto {
+  const dto: UserDto = {
+    id: user.id,
+    displayName: user.displayName,
+    username: user.username,
+    joined: user.joinedAt !== null,
+  };
+  if (user.id === viewerId) dto.email = user.email;
+  else if (!user.username) dto.emailHint = maskEmail(user.email);
+  return dto;
 }
 
 export class AuthService {
@@ -75,6 +93,6 @@ export class AuthService {
     const user = await this.store.upsertUserByEmail(email);
     const joined = await this.store.markJoined(user.id, new Date());
     const { token } = await this.sessions.create(joined.id, userAgent);
-    return { token, user: toUserDto(joined) };
+    return { token, user: toUserDto(joined, joined.id) };
   }
 }

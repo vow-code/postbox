@@ -26,7 +26,7 @@ export class PostgresStore implements Store {
     // Insert-if-missing is race safe: two requests inviting the same email get one row.
     const [created] = await this.db
       .insert(users)
-      .values({ id: newId("usr"), email, displayName: email.split("@")[0] ?? email, joinedAt: null })
+      .values({ id: newId("usr"), email, username: null, displayName: email.split("@")[0] ?? email, joinedAt: null })
       .onConflictDoNothing({ target: users.email })
       .returning();
     return created ?? (await this.findUserByEmail(email))!;
@@ -46,6 +46,23 @@ export class PostgresStore implements Store {
     const [row] = await this.db.update(users).set({ displayName }).where(eq(users.id, userId)).returning();
     if (!row) throw new Error(`No user ${userId}`);
     return row;
+  }
+
+  async findUserByUsername(username: string) {
+    const [row] = await this.db.select().from(users).where(eq(users.username, username)).limit(1);
+    return row ?? null;
+  }
+
+  async setUsername(userId: string, username: string) {
+    try {
+      const [row] = await this.db.update(users).set({ username }).where(eq(users.id, userId)).returning();
+      if (!row) throw new Error(`No user ${userId}`);
+      return row;
+    } catch (err) {
+      // The unique index settles races: if someone else got it first, report "taken".
+      if (isUniqueViolation(err)) return null;
+      throw err;
+    }
   }
 
   async createSession(session: Session) {
@@ -184,4 +201,11 @@ export class PostgresStore implements Store {
       .limit(1);
     return row ?? null;
   }
+}
+
+function isUniqueViolation(err: unknown): boolean {
+  for (let e: unknown = err; e; e = (e as { cause?: unknown }).cause) {
+    if ((e as { code?: string }).code === "23505") return true;
+  }
+  return false;
 }

@@ -1,6 +1,7 @@
 import type { ChatDto, MessageDto, UserDto } from "@postbox/shared";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api } from "../api";
+import { handleOf } from "../handle";
 
 const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
@@ -35,9 +36,9 @@ export function ChatView({ chat, me, messages }: { chat: ChatDto; me: UserDto; m
     <section className="chat">
       <header>
         <h2>{chat.title}</h2>
-        <div className="muted small">{chat.members.map((m) => m.email).join(", ")}</div>
+        <div className="muted small">{chat.members.map(handleOf).join(", ")}</div>
         {invited.length > 0 && (
-          <div className="muted small">Not joined yet: {invited.map((m) => m.email).join(", ")}</div>
+          <div className="muted small">Not joined yet: {invited.map(handleOf).join(", ")}</div>
         )}
       </header>
       <div className="messages">

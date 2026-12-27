@@ -16,6 +16,8 @@ export function Settings({
   onClose: () => void;
 }) {
   const [name, setName] = useState(me.displayName);
+  const [username, setUsername] = useState(me.username ?? "");
+  const [usernameMsg, setUsernameMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [devices, setDevices] = useState<SessionDto[] | null>(null);
@@ -33,6 +35,18 @@ export function Settings({
       setSaved(true);
     } catch (err) {
       setError((err as Error).message);
+    }
+  }
+
+  async function saveUsername(e: FormEvent) {
+    e.preventDefault();
+    setUsernameMsg(null);
+    try {
+      const user = await api.setUsername(username);
+      onUpdated(user);
+      setUsernameMsg({ ok: true, text: `You're now @${user.username}.` });
+    } catch (err) {
+      setUsernameMsg({ ok: false, text: (err as Error).message });
     }
   }
 
@@ -59,6 +73,24 @@ export function Settings({
         </div>
         {saved && <p className="muted small">Saved. People you chat with see the new name right away.</p>}
         {error && <p className="error">{error}</p>}
+      </form>
+
+      <form onSubmit={saveUsername}>
+        <label htmlFor="settings-username">Username</label>
+        <div className="row">
+          <div className="at-input">
+            <span>@</span>
+            <input
+              id="settings-username"
+              maxLength={20}
+              value={username}
+              onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/^@/, ""))}
+            />
+          </div>
+          <button disabled={username.length < 3 || username === me.username}>Save</button>
+        </div>
+        {usernameMsg && <p className={usernameMsg.ok ? "muted small" : "error"}>{usernameMsg.text}</p>}
+        <p className="muted small">Your email ({me.email}) is private and only used to sign in.</p>
       </form>
 
       <h3>Signed in on</h3>

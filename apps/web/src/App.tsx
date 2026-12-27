@@ -5,6 +5,7 @@ import { ChatView } from "./components/ChatView";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { NewChat } from "./components/NewChat";
 import { Settings } from "./components/Settings";
+import { UsernamePicker } from "./components/UsernamePicker";
 import { SignIn } from "./components/SignIn";
 
 export function App() {
@@ -27,6 +28,7 @@ export function App() {
     return (
       <SignIn onSignedIn={(auth: AuthResponse) => setMe(auth.user)} />
     );
+  if (!me.username) return <UsernamePicker me={me} onDone={setMe} />;
   return (
     <Messenger me={me} onMeChanged={setMe} onSignedOut={signedOut} />
   );
@@ -109,7 +111,7 @@ function Messenger({
           <div>
             <strong>{me.displayName}</strong>
             <div className="muted small">
-              <span className={`dot ${online ? "on" : ""}`} /> {me.email}
+              <span className={`dot ${online ? "on" : ""}`} /> @{me.username}
             </div>
             <div className="muted tiny">build {__APP_BUILD__}</div>
           </div>
@@ -126,7 +128,7 @@ function Messenger({
           + New chat
         </button>
         <ul className="chat-list">
-          {chats.length === 0 && <li className="muted small">No chats yet. Start one with someone's email.</li>}
+          {chats.length === 0 && <li className="muted small">No chats yet. Start one with someone's @username or email.</li>}
           {chats.map((c) => (
             <li key={c.id}>
               <button

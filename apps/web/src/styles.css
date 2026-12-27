@@ -76,3 +76,9 @@ main { position: relative; min-height: 0; display: flex; flex-direction: column;
 .devices li { padding: 0.6rem 0; border-bottom: 1px solid var(--border); }
 .badge { margin-left: 0.5rem; font-size: 0.72rem; background: var(--brand-soft); color: var(--brand); padding: 0.1rem 0.45rem; border-radius: 999px; }
 button.danger { background: #b91c1c; }
+
+.at-input { display: flex; align-items: center; border: 1px solid var(--border); border-radius: 8px; background: white; flex: 1; }
+.at-input span { padding-left: 0.75rem; color: var(--muted); }
+.at-input input { border: 0; padding-left: 0.2rem; }
+.at-input input:focus { outline: none; }
+.at-input:focus-within { outline: 2px solid var(--brand-soft); }

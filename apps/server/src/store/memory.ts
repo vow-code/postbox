@@ -33,6 +33,9 @@ export class MemoryStore implements Store {
       displayName: email.split("@")[0] ?? email,
       joinedAt: null,
       lastSeenAt: null,
+      emailDigest: "hourly",
+      lastDigestAt: null,
+      digestedUpTo: null,
       createdAt: new Date(),
     };
     this.users.set(user.id, user);
@@ -62,6 +65,39 @@ export class MemoryStore implements Store {
   async setLastSeen(userId: string, at: Date) {
     const user = this.users.get(userId);
     if (user) user.lastSeenAt = at;
+  }
+
+  async setEmailDigest(userId: string, value: User["emailDigest"]) {
+    const user = this.users.get(userId);
+    if (!user) throw new Error(`No user ${userId}`);
+    user.emailDigest = value;
+    return user;
+  }
+
+  async listDigestCandidates(awayBefore: Date, limit: number) {
+    return [...this.users.values()]
+      .filter((u) => u.joinedAt && u.emailDigest !== "off" && (!u.lastSeenAt || u.lastSeenAt < awayBefore))
+      .slice(0, limit);
+  }
+
+  async unreadForDigest(userId: string, after: string | null, limit: number) {
+    const out: Message[] = [];
+    for (const chatId of this.chatsByUser.get(userId) ?? []) {
+      const read = this.receipts.get(chatId)?.get(userId)?.readUpTo ?? "";
+      for (const m of this.messages.get(chatId) ?? []) {
+        if (m.senderId !== userId && m.id > read && m.id > (after ?? "")) out.push(m);
+      }
+    }
+    out.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    return out.slice(0, limit);
+  }
+
+  async claimDigest(userId: string, at: Date, notBefore: Date, upTo: string) {
+    const user = this.users.get(userId);
+    if (!user || (user.lastDigestAt && user.lastDigestAt >= notBefore)) return false;
+    user.lastDigestAt = at;
+    if (!user.digestedUpTo || upTo > user.digestedUpTo) user.digestedUpTo = upTo;
+    return true;
   }
 
   async findUsersByIds(ids: string[]) {

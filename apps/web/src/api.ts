@@ -50,6 +50,8 @@ export const api = {
   me: () => call<UserDto>("GET", "/api/me"),
   updateMe: (displayName: string) => call<UserDto>("PATCH", "/api/me", { displayName }),
   setUsername: (username: string) => call<UserDto>("PUT", "/api/me/username", { username }),
+  setNotifications: (emailDigest: "off" | "hourly" | "daily") =>
+    call<UserDto>("PUT", "/api/me/notifications", { emailDigest }),
   sessions: () => call<SessionDto[]>("GET", "/api/me/sessions"),
   chats: () => call<ChatDto[]>("GET", "/api/chats"),
   /** `to` holds @usernames and/or emails. */

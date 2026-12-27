@@ -24,7 +24,10 @@ export function toUserDto(user: User, viewerId: string): UserDto {
     username: user.username,
     joined: user.joinedAt !== null,
   };
-  if (user.id === viewerId) dto.email = user.email;
+  if (user.id === viewerId) {
+    dto.email = user.email;
+    dto.emailDigest = user.emailDigest;
+  }
   else if (!user.username) dto.emailHint = maskEmail(user.email);
   return dto;
 }

@@ -1,4 +1,4 @@
-import { type SessionDto, SetUsernameBody, UpdateMeBody } from "@postbox/shared";
+import { NotificationSettingsBody, type SessionDto, SetUsernameBody, UpdateMeBody } from "@postbox/shared";
 import type { FastifyInstance } from "fastify";
 import { describeDevice } from "../auth/sessions.js";
 import type { AppContext } from "../context.js";
@@ -24,6 +24,13 @@ export async function meRoutes(app: FastifyInstance, ctx: AppContext) {
     const { displayName } = parse(UpdateMeBody, req.body);
     const user = await ctx.store.updateDisplayName(req.user!.id, displayName);
     await broadcastProfile(user);
+    return toUserDto(user, user.id);
+  });
+
+  /** How often to email you about unread messages while you're away. */
+  app.put("/api/me/notifications", auth, async (req) => {
+    const { emailDigest } = parse(NotificationSettingsBody, req.body);
+    const user = await ctx.store.setEmailDigest(req.user!.id, emailDigest);
     return toUserDto(user, user.id);
   });
 

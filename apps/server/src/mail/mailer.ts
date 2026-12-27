@@ -6,6 +6,10 @@ export interface MailMessage {
   text: string;
   /** Optional HTML version; providers fall back to text when absent. */
   html?: string;
+  /** Where replies go, when not to the sender. */
+  replyTo?: string;
+  /** Extra headers, e.g. List-Unsubscribe. */
+  headers?: Record<string, string>;
 }
 
 /** Anything that can deliver an email. Throws if the email could not be handed off. */

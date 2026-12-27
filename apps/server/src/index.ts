@@ -12,6 +12,7 @@ const database = await openDatabase({
 });
 const { app, ctx } = await buildApp({ config, store: new PostgresStore(database.db) });
 app.log.info(`database: ${database.kind}`);
+if (config.DIGEST_EVERY_MINUTES > 0) ctx.digest.start(config.DIGEST_EVERY_MINUTES * 60_000);
 app.log.info(`realtime: ${config.REDIS_URL ? "shared through Redis (several instances)" : "this process only"}`);
 app.log.info(
   `catch me up: ${ctx.catchUp ? (config.AI_PROVIDER === "fake" || !config.ANTHROPIC_API_KEY ? "fake summaries (no AI key set)" : `Claude (${config.AI_MODEL})`) : "off"}`,

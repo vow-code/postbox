@@ -57,3 +57,15 @@ Brevo's free plan sends 300 emails a day over HTTPS, and you can send from your 
 Sign in with your own email. If sending fails, the app says "We couldn't send the email just now", and the server log shows the provider's reason (for example a wrong key or an unverified domain).
 
 Never commit `.env`. On Render, set the same values as environment variables instead.
+
+## Digest emails
+
+When someone has been away for 30 minutes (`DIGEST_AWAY_MINUTES`) and has
+unread messages, Postbox emails them one summary, at most once an hour or once
+a day (their choice under Profile). Each server checks every 5 minutes
+(`DIGEST_EVERY_MINUTES`; set it to 0 to turn digests off).
+
+Digests go through the same mailer as sign-in codes. With `MAILER=console`
+they only appear in the server log and the demo inbox. Each one carries a
+`List-Unsubscribe` header with one-click support, so Gmail and other mail apps
+show their own unsubscribe button.

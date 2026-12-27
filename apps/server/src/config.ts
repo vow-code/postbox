@@ -23,6 +23,10 @@ const EnvSchema = z.object({
    * through Redis. Unset, everything stays in this process.
    */
   REDIS_URL: z.string().optional(),
+  /** Email digests: minutes someone must be away before one is sent. */
+  DIGEST_AWAY_MINUTES: z.coerce.number().int().min(1).default(30),
+  /** How often each server looks for digests to send; 0 turns digests off. */
+  DIGEST_EVERY_MINUTES: z.coerce.number().int().min(0).default(5),
   /** Connections each server keeps to Postgres. Mind the database's own limit across all servers. */
   DB_POOL_SIZE: z.coerce.number().int().min(1).max(200).default(10),
   /** Folder for the built-in PGlite database used when DATABASE_URL is unset. */

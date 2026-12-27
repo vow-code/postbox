@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, inArray, lt, ne, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import * as schema from "../db/schema.js";
 import { newId } from "../ids.js";
@@ -55,6 +55,56 @@ export class PostgresStore implements Store {
 
   async setLastSeen(userId: string, at: Date) {
     await this.db.update(users).set({ lastSeenAt: at }).where(eq(users.id, userId));
+  }
+
+  async setEmailDigest(userId: string, value: User["emailDigest"]) {
+    const [row] = await this.db.update(users).set({ emailDigest: value }).where(eq(users.id, userId)).returning();
+    if (!row) throw new Error(`No user ${userId}`);
+    return row;
+  }
+
+  async listDigestCandidates(awayBefore: Date, limit: number) {
+    return this.db
+      .select()
+      .from(users)
+      .where(
+        and(
+          isNotNull(users.joinedAt),
+          ne(users.emailDigest, "off"),
+          or(isNull(users.lastSeenAt), lt(users.lastSeenAt, awayBefore)),
+        ),
+      )
+      .orderBy(asc(users.lastDigestAt))
+      .limit(limit);
+  }
+
+  async unreadForDigest(userId: string, after: string | null, limit: number) {
+    const rows = await this.db
+      .select({ message: messages })
+      .from(messages)
+      .innerJoin(chatMembers, and(eq(chatMembers.chatId, messages.chatId), eq(chatMembers.userId, userId)))
+      .where(
+        and(
+          ne(messages.senderId, userId),
+          sql`${messages.id} collate "C" > coalesce(${chatMembers.readUpTo}, '') collate "C"`,
+          after ? sql`${messages.id} collate "C" > ${after} collate "C"` : undefined,
+        ),
+      )
+      .orderBy(asc(messages.id))
+      .limit(limit);
+    return rows.map((r) => r.message);
+  }
+
+  async claimDigest(userId: string, at: Date, notBefore: Date, upTo: string) {
+    const rows = await this.db
+      .update(users)
+      .set({
+        lastDigestAt: at,
+        digestedUpTo: sql`greatest(coalesce(${users.digestedUpTo}, '') collate "C", ${upTo} collate "C")`,
+      })
+      .where(and(eq(users.id, userId), or(isNull(users.lastDigestAt), lt(users.lastDigestAt, notBefore))))
+      .returning({ id: users.id });
+    return rows.length > 0;
   }
 
   async findUsersByIds(ids: string[]) {

@@ -14,6 +14,11 @@ export const users = pgTable("users", {
   displayName: text("display_name").notNull(),
   joinedAt: timestamp("joined_at", { withTimezone: true }),
   lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
+  /** "off", "hourly" or "daily": email about unread messages while away. */
+  emailDigest: text("email_digest", { enum: ["off", "hourly", "daily"] }).notNull().default("hourly"),
+  lastDigestAt: timestamp("last_digest_at", { withTimezone: true }),
+  /** Newest message already included in a digest, so nothing is emailed twice. */
+  digestedUpTo: text("digested_up_to"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

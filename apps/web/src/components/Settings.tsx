@@ -93,6 +93,22 @@ export function Settings({
         <p className="muted small">Your email ({me.email}) is private and only used to sign in.</p>
       </form>
 
+      <h3>Email</h3>
+      <label htmlFor="settings-digest">Email me about unread messages while I'm away</label>
+      <select
+        id="settings-digest"
+        value={me.emailDigest ?? "hourly"}
+        onChange={(e) => {
+          const emailDigest = e.target.value as "off" | "hourly" | "daily";
+          void api.setNotifications(emailDigest).then(onUpdated);
+        }}
+      >
+        <option value="hourly">At most once an hour</option>
+        <option value="daily">Once a day</option>
+        <option value="off">Never</option>
+      </select>
+      <p className="muted small">Only when you've been away for 30 minutes, and never about messages you've read.</p>
+
       <h3>Signed in on</h3>
       {devices === null ? (
         <p className="muted small">Loading…</p>

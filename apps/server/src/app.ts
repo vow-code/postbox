@@ -23,11 +23,14 @@ import { authRoutes } from "./routes/auth.js";
 import { chatRoutes } from "./routes/chats.js";
 import { meRoutes } from "./routes/me.js";
 import { realtimeRoutes } from "./routes/realtime.js";
+import { digestRoutes } from "./routes/digest.js";
 import { userRoutes } from "./routes/users.js";
 import { AuthService } from "./services/auth.js";
 import { CatchUpService } from "./services/catchup.js";
 import { ChatService } from "./services/chats.js";
 import { SuggestService } from "./services/suggest.js";
+import { DigestService } from "./services/digest.js";
+import { Signer } from "./auth/signed.js";
 import { MemoryStore } from "./store/memory.js";
 import type { Store } from "./store/types.js";
 
@@ -81,7 +84,9 @@ export async function buildApp({
     registry = shared;
   }
   const presence = new PresenceService(store, hub, registry, presenceGraceMs, logError);
+  const signer = new Signer(config.JWT_SECRET);
   app.addHook("onClose", async () => {
+    ctx.digest.stop();
     presence.close();
     await registry.close();
     await bus?.close();
@@ -126,6 +131,12 @@ export async function buildApp({
     chats: new ChatService(store, hub, { mailer: outbox, appUrl: config.APP_URL, log: logError }),
     catchUp: ai ? new CatchUpService(store, ai, logError) : null,
     suggest: ai ? new SuggestService(store, ai, logError) : null,
+    digest: new DigestService(store, registry, outbox, signer, {
+      appUrl: config.APP_URL,
+      awayMs: config.DIGEST_AWAY_MINUTES * 60_000,
+      log: logError,
+    }),
+    signer,
     authenticate,
     async requireUser(req) {
       const auth = await authenticate(req);
@@ -169,6 +180,7 @@ export async function buildApp({
   await app.register(async (scope) => userRoutes(scope, ctx));
   await app.register(async (scope) => chatRoutes(scope, ctx));
   await app.register(async (scope) => realtimeRoutes(scope, ctx));
+  await app.register(async (scope) => digestRoutes(scope, ctx));
 
   // Dev/demo only: show "sent" emails in the app so a demo needs no real inbox.
   const showOutbox = config.DEMO_OUTBOX ?? config.NODE_ENV !== "production";

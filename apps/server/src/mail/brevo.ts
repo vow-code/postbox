@@ -27,6 +27,8 @@ export class BrevoMailer implements Mailer {
         subject: message.subject,
         // Brevo takes one body per request: HTML when we have it, plain text otherwise.
         ...(message.html ? { htmlContent: message.html } : { textContent: message.text }),
+        ...(message.replyTo ? { replyTo: { email: message.replyTo } } : {}),
+        ...(message.headers ? { headers: message.headers } : {}),
       }),
       signal: AbortSignal.timeout(10_000),
     });

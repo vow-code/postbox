@@ -4,7 +4,7 @@
 
 Phone numbers are personal. Sharing one to join a group chat with a club, a class or people you just met shouldn't be the price of talking. In Postbox you sign in with a code sent to your email, pick an @username, and start chats by @username. To bring in someone new, type their email: they get an invite, and the chat is waiting for them the first time they sign in.
 
-> Status: **day 16 of a 30 day build**, pushed daily. See [the roadmap](docs/ROADMAP.md).
+> Status: **day 17 of a 30 day build**, pushed daily. See [the roadmap](docs/ROADMAP.md).
 
 ## What works today
 
@@ -25,10 +25,11 @@ Phone numbers are personal. Sharing one to join a group chat with a club, a clas
 - AI guardrails and evals (day 13): answers are checked before anyone sees them (links that weren't in the chat are removed, an answer that repeats its instructions is refused), a server-wide daily cap bounds the bill, and an eval set of attack chats runs in CI. See [docs/AI.md](docs/AI.md#evals).
 - Several servers (day 14): set `REDIS_URL` and run as many instances as you like behind a plain round-robin load balancer. `docker compose -f docker-compose.cluster.yml up --build` starts two instances, Postgres, Redis and nginx on http://localhost:8080. Migrations run under a Postgres advisory lock so instances can start together.
 - Load tested (days 15 and 16): with k6, 5,000 people chatting at once, about 765 messages a second, deliver every message with a p95 of 11 ms, with no failures. The first runs found two load balancer problems and a database bottleneck; day 16 halved the database round trips per message, which took send p95 at that load from 458 ms to 10 ms. Numbers and method in [load/README.md](load/README.md).
+- Email digests (day 17): away for 30 minutes with unread messages? You get one email listing them by chat, at most hourly or daily (your choice under Profile), never about messages you've read or ones an earlier digest covered, and never while Postbox is open anywhere. Each email has a one-click unsubscribe link (signed, so nobody can turn off someone else's emails). With several servers, the database decides which one sends, so nobody gets two.
 - Message history with cursor pagination.
 - Postgres storage (day 2) with versioned SQL migrations that run on startup. Locally it uses PGlite, a real Postgres engine built into the app, so there's nothing to install; in production it connects to any Postgres via `DATABASE_URL`.
 - A responsive React web app, and a dev inbox panel that shows "sent" emails so you can demo several users without real inboxes.
-- 148 tests locally and 204 in CI. The server's behaviour tests run against the in-memory store, PGlite, and in CI a real Postgres server, so the stores can't drift apart. CI also runs two server instances against a real Redis.
+- 156 tests locally and 215 in CI. The server's behaviour tests run against the in-memory store, PGlite, and in CI a real Postgres server, so the stores can't drift apart. CI also runs two server instances against a real Redis.
 
 ## Architecture
 
@@ -125,6 +126,8 @@ npm start           # runs the production build; the API also serves the web app
 | GET | `/api/me` | The signed-in user. |
 | PATCH | `/api/me` | `{ displayName }` renames you; your contacts get a `user.updated` event. |
 | GET | `/api/me/sessions` | Devices you're signed in on. |
+| PUT | `/api/me/notifications` | `{ emailDigest: "off" \| "hourly" \| "daily" }` how often to email you about unread messages. |
+| GET, POST | `/api/digest/unsubscribe` | `?u=&s=` signed link from a digest email. GET shows a button; POST turns digests off. |
 | PUT | `/api/me/username` | `{ username }` claims your @username (409 if taken). |
 | GET | `/api/users/:username` | Looks someone up by @username. Never returns an email. |
 | GET | `/api/chats` | Your chats, most recent activity first. |

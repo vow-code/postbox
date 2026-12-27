@@ -43,6 +43,13 @@
       "when": 1798364947175,
       "tag": "0005_presence",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798371622220,
+      "tag": "0006_email_digest",
+      "breakpoints": true
     }
   ]
 }

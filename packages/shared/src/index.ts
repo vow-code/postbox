@@ -57,6 +57,12 @@ export const UpdateMeBody = z.object({
 });
 export type UpdateMeBody = z.infer<typeof UpdateMeBody>;
 
+/** How often to email you about unread messages while you're away. */
+export const EmailDigest = z.enum(["off", "hourly", "daily"]);
+export type EmailDigest = z.infer<typeof EmailDigest>;
+export const NotificationSettingsBody = z.object({ emailDigest: EmailDigest });
+export type NotificationSettingsBody = z.infer<typeof NotificationSettingsBody>;
+
 export const CreateChatBody = z
   .object({
     /** Everyone else in the chat, as @usernames or emails. One person makes a direct chat, more makes a group. */
@@ -142,6 +148,8 @@ export interface UserDto {
   emailHint?: string;
   /** False until the person signs in for the first time (they were only invited). */
   joined: boolean;
+  /** Your own email digest setting; only present on yourself. */
+  emailDigest?: EmailDigest;
 }
 
 export interface MessageDto {

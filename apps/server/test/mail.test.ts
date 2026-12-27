@@ -206,3 +206,32 @@ describe("hosting-friendly config", () => {
     expect(config.APP_URL).toBe("https://postbox-x.onrender.com");
   });
 });
+
+describe("reply-to and headers", () => {
+  const message: MailMessage = {
+    to: "ravi@x.io",
+    subject: "s",
+    text: "t",
+    replyTo: "reply+abc@postbox.dev",
+    headers: { "List-Unsubscribe": "<https://postbox.dev/u>" },
+  };
+  const capture = () => {
+    const bodies: any[] = [];
+    const fetchFn = async (_url: unknown, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      return new Response("{}", { status: 200 });
+    };
+    return { bodies, fetchFn: fetchFn as unknown as typeof fetch };
+  };
+
+  it("passes them to Resend and Brevo in each one's format", async () => {
+    const resend = capture();
+    await new ResendMailer("re_test", "Postbox <hi@postbox.dev>", resend.fetchFn).send(message);
+    expect(resend.bodies[0]).toMatchObject({ reply_to: "reply+abc@postbox.dev", headers: message.headers });
+
+    const { BrevoMailer } = await import("../src/mail/brevo.js");
+    const brevo = capture();
+    await new BrevoMailer("xkeysib", "Postbox <hi@postbox.dev>", brevo.fetchFn).send(message);
+    expect(brevo.bodies[0]).toMatchObject({ replyTo: { email: "reply+abc@postbox.dev" }, headers: message.headers });
+  });
+});

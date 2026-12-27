@@ -12,6 +12,9 @@ export interface User {
   joinedAt: Date | null;
   /** When their last open connection closed (presence); null if never seen. */
   lastSeenAt: Date | null;
+  emailDigest: "off" | "hourly" | "daily";
+  lastDigestAt: Date | null;
+  digestedUpTo: string | null;
   createdAt: Date;
 }
 
@@ -69,6 +72,18 @@ export interface Store {
   /** Claims a username; returns null if someone else already has it. */
   setUsername(userId: string, username: string): Promise<User | null>;
   setLastSeen(userId: string, at: Date): Promise<void>;
+  setEmailDigest(userId: string, value: User["emailDigest"]): Promise<User>;
+
+  // email digests
+  /** Joined users with digests on who haven't had a socket open since `awayBefore` (or ever). */
+  listDigestCandidates(awayBefore: Date, limit: number): Promise<User[]>;
+  /** Messages from others in the user's chats, newer than both their read marker there and `after`. Oldest first. */
+  unreadForDigest(userId: string, after: string | null, limit: number): Promise<Message[]>;
+  /**
+   * Atomically records a digest as sent, unless one was sent after `notBefore`
+   * (another server got there first). Returns whether this caller won.
+   */
+  claimDigest(userId: string, at: Date, notBefore: Date, upTo: string): Promise<boolean>;
   findUsersByIds(ids: string[]): Promise<User[]>;
 
   // sessions (one per signed-in device)

@@ -19,6 +19,8 @@ up the connections, then holds them for two minutes.
 | 3. Two servers | 5,000 | 688 | 2.04 s | 2.33 s | 0 |
 | 4. Two servers, nginx keeps connections to Node open | 5,000 | 754 | 458 ms | 475 ms | 0 |
 | 5. One server, no load balancer (for comparison) | 5,000 | 763 | 125 ms | 126 ms | 0 |
+| 6. Two servers, after day 16's database fixes | 5,000 | 765 | 10 ms | 11 ms | 0 |
+| 7. Same, sending twice as often | 5,000 | 1,288 | 1.47 s | 1.63 s | 0 |
 
 Every message that was saved was delivered (`messages_received` matches
 `messages_sent`), and every websocket connected in runs 2 to 5. The raw k6
@@ -37,6 +39,16 @@ What the runs found:
    each Node server used about 60%. Every send makes about five database
    round trips (look up the session, look up the user, check membership,
    save the message, list the members to notify). Day 16 cuts those down.
+5. **Day 16: six round trips per send became three.** The session and its
+   user now come back in one joined query; the member list that's needed to
+   deliver the message doubles as the access check; and the "does this chat
+   exist" lookup went, because a membership row only exists for a real chat.
+   `test/queries.test.ts` keeps it that way. Same load as run 4: send p95
+   went from 458 ms to 10 ms, delivery p95 from 475 ms to 11 ms, and Postgres
+   from about 95% to 60% CPU (run 6).
+6. **The new ceiling** on this machine is about 1,300 messages a second (run
+   7, where Postgres is at 100% again). Past that, the next steps would be a
+   bigger database machine, read replicas for history, or batching inserts.
 4. **A second server doesn't add speed on one machine.** Both servers share
    the same 4 cores with the database and k6, so run 5 (one server, no load
    balancer hop) is still the fastest here. The two-server setup proves that
@@ -71,5 +83,5 @@ What the runs found:
    instead.
 
 The run fails if send p95 goes over 300 ms, delivery p95 over 500 ms, more
-than 1% of requests fail, or fewer than 99% of sockets connect. Run 4 misses
-the send target, which is what day 16 is for.
+than 1% of requests fail, or fewer than 99% of sockets connect. Run 6
+passes every target; run 7 is past the machine's limit on purpose.

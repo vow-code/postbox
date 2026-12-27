@@ -85,6 +85,12 @@ export class MemoryStore implements Store {
     return session;
   }
 
+  async findSessionWithUser(tokenHash: string) {
+    const session = await this.findSessionByTokenHash(tokenHash);
+    const user = session && this.users.get(session.userId);
+    return session && user ? { session, user } : null;
+  }
+
   async findSessionByTokenHash(tokenHash: string) {
     for (const s of this.sessions.values()) if (s.tokenHash === tokenHash) return { ...s };
     return null;

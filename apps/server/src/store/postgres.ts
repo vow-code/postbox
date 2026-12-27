@@ -84,6 +84,16 @@ export class PostgresStore implements Store {
     return row ?? null;
   }
 
+  async findSessionWithUser(tokenHash: string) {
+    const [row] = await this.db
+      .select({ session: sessions, user: users })
+      .from(sessions)
+      .innerJoin(users, eq(users.id, sessions.userId))
+      .where(eq(sessions.tokenHash, tokenHash))
+      .limit(1);
+    return row ?? null;
+  }
+
   async touchSession(id: string, at: Date) {
     await this.db.update(sessions).set({ lastSeenAt: at }).where(eq(sessions.id, id));
   }

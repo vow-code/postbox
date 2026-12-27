@@ -36,10 +36,11 @@ function migrationsFolder(): string {
 export async function openDatabase(opts: {
   databaseUrl?: string;
   pgliteDir: string;
+  poolSize?: number;
   log?: (msg: string) => void;
 }): Promise<DatabaseHandle> {
   if (opts.databaseUrl) {
-    const pool = new pg.Pool({ connectionString: opts.databaseUrl, max: 10 });
+    const pool = new pg.Pool({ connectionString: opts.databaseUrl, max: opts.poolSize ?? 10 });
     // An idle connection the database drops (Neon does after a while) emits
     // "error" on the pool; without a listener that would crash the process.
     // The pool replaces the connection by itself.

@@ -80,15 +80,14 @@ export class SessionService {
   /** The session and user behind a token, or null if it's unknown, revoked or expired. */
   async resolve(token: string | undefined | null): Promise<{ session: Session; user: User } | null> {
     if (!token) return null;
-    const session = await this.store.findSessionByTokenHash(this.hash(token));
-    if (!session) return null;
+    const found = await this.store.findSessionWithUser(this.hash(token));
+    if (!found) return null;
+    const { session, user } = found;
     const at = this.now();
     if (session.expiresAt <= at) {
       await this.store.deleteSession(session.id);
       return null;
     }
-    const user = await this.store.findUserById(session.userId);
-    if (!user) return null;
     // Record activity at most every few minutes, not on every request.
     if (at.getTime() - session.lastSeenAt.getTime() > 5 * 60_000) await this.store.touchSession(session.id, at);
     return { session, user };

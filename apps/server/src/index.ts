@@ -7,6 +7,7 @@ const config = loadConfig();
 const database = await openDatabase({
   databaseUrl: config.DATABASE_URL || undefined,
   pgliteDir: config.PGLITE_DIR,
+  poolSize: config.DB_POOL_SIZE,
   log: (msg) => console.warn(msg),
 });
 const { app, ctx } = await buildApp({ config, store: new PostgresStore(database.db) });

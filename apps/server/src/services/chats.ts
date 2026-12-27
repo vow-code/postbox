@@ -127,7 +127,8 @@ export class ChatService {
     body: string,
     clientId?: string,
   ): Promise<{ message: MessageDto; created: boolean }> {
-    await this.requireMember(chatId, me.id);
+    // The member list is needed for delivery anyway, so it doubles as the access check.
+    const members = await this.membersIncluding(chatId, me.id);
     const { message, created } = await this.store.addMessage({
       id: newId("msg"),
       chatId,
@@ -138,7 +139,7 @@ export class ChatService {
     });
     if (message.chatId !== chatId) throw new HttpError(409, "That message id was already used in another chat.");
     const dto = toMessageDto(message);
-    if (created) this.hub.sendTo(await this.store.listMemberIds(chatId), { type: "message.created", message: dto });
+    if (created) this.hub.sendTo(members, { type: "message.created", message: dto });
     return { message: dto, created };
   }
 
@@ -147,7 +148,7 @@ export class ChatService {
    * senders' ticks update live. Markers must name a message in this chat.
    */
   async markReceipts(me: User, chatId: string, upTo: { deliveredUpTo?: string; readUpTo?: string }) {
-    await this.requireMember(chatId, me.id);
+    const members = await this.membersIncluding(chatId, me.id);
     for (const id of [upTo.deliveredUpTo, upTo.readUpTo]) {
       if (id && !(await this.store.findMessage(chatId, id))) throw new HttpError(400, "That message isn't in this chat.");
     }
@@ -155,7 +156,7 @@ export class ChatService {
     const receipt = await this.store.advanceReceipt(chatId, me.id, { delivered: upTo.deliveredUpTo, read: upTo.readUpTo });
     const changed = before?.deliveredUpTo !== receipt.deliveredUpTo || before?.readUpTo !== receipt.readUpTo;
     if (changed) {
-      this.hub.sendTo(await this.store.listMemberIds(chatId), { type: "receipt.updated", chatId, receipt });
+      this.hub.sendTo(members, { type: "receipt.updated", chatId, receipt });
     }
     return receipt;
   }
@@ -172,11 +173,20 @@ export class ChatService {
     return { messages: page.map(toMessageDto), hasMore };
   }
 
+  /**
+   * One query: a membership row only exists for a chat that exists, so this
+   * answers both "is there such a chat" and "is it yours". Same 404 either
+   * way, so ids can't be probed.
+   */
   private async requireMember(chatId: string, userId: string) {
-    const chat = await this.store.findChatById(chatId);
-    // Same answer for "doesn't exist" and "not yours", so ids can't be probed.
-    if (!chat || !(await this.store.isMember(chatId, userId))) throw new HttpError(404, "Chat not found.");
-    return chat;
+    if (!(await this.store.isMember(chatId, userId))) throw new HttpError(404, "Chat not found.");
+  }
+
+  /** The member list, checked to include the caller (one query instead of two). */
+  private async membersIncluding(chatId: string, userId: string) {
+    const members = await this.store.listMemberIds(chatId);
+    if (!members.includes(userId)) throw new HttpError(404, "Chat not found.");
+    return members;
   }
 
   private async announce(chat: Chat, memberIds: string[], viewerId: string): Promise<ChatDto> {

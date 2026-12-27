@@ -23,6 +23,8 @@ const EnvSchema = z.object({
    * through Redis. Unset, everything stays in this process.
    */
   REDIS_URL: z.string().optional(),
+  /** Connections each server keeps to Postgres. Mind the database's own limit across all servers. */
+  DB_POOL_SIZE: z.coerce.number().int().min(1).max(200).default(10),
   /** Folder for the built-in PGlite database used when DATABASE_URL is unset. */
   PGLITE_DIR: z.string().default("./data/pglite"),
   /**

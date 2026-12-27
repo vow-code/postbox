@@ -74,6 +74,8 @@ export interface Store {
   // sessions (one per signed-in device)
   createSession(session: Session): Promise<Session>;
   findSessionByTokenHash(tokenHash: string): Promise<Session | null>;
+  /** The session and its user in one round trip (every authenticated request needs both). */
+  findSessionWithUser(tokenHash: string): Promise<{ session: Session; user: User } | null>;
   touchSession(id: string, at: Date): Promise<void>;
   deleteSession(id: string): Promise<void>;
   /** Returns the ids of the deleted sessions. */

@@ -60,7 +60,17 @@ function Messenger({
   useEffect(() => {
     api
       .chats()
-      .then(setChats)
+      .then((list) => {
+        setChats(list);
+        // Opening the app means the latest messages reached this device.
+        for (const c of list) {
+          const last = c.lastMessage;
+          const mine = c.receipts.find((r) => r.userId === me.id);
+          if (last && last.senderId !== me.id && (!mine?.deliveredUpTo || mine.deliveredUpTo < last.id)) {
+            void api.receipts(c.id, { deliveredUpTo: last.id }).catch(() => {});
+          }
+        }
+      })
       .catch((e) => e instanceof ApiError && e.status === 401 && onSignedOut());
 
     const onEvent = (e: ServerEvent) => {
@@ -78,8 +88,19 @@ function Messenger({
           }),
         );
       }
+      if (e.type === "receipt.updated") {
+        setChats((list) =>
+          list.map((c) =>
+            c.id === e.chatId
+              ? { ...c, receipts: c.receipts.map((r) => (r.userId === e.receipt.userId ? e.receipt : r)) }
+              : c,
+          ),
+        );
+      }
       if (e.type === "message.created") {
         const m = e.message;
+        // It reached this device: tell the sender (✓✓).
+        if (m.senderId !== me.id) void api.receipts(m.chatId, { deliveredUpTo: m.id }).catch(() => {});
         setMessages((all) => {
           const list = all[m.chatId];
           if (!list) return all; // not opened yet; history loads when it is
@@ -132,6 +153,22 @@ function Messenger({
   );
 
   const active = chats.find((c) => c.id === activeId) ?? null;
+
+  // Mark the open chat as read up to its newest saved message while the tab is visible.
+  const [visible, setVisible] = useState(document.visibilityState === "visible");
+  useEffect(() => {
+    const onChange = () => setVisible(document.visibilityState === "visible");
+    document.addEventListener("visibilitychange", onChange);
+    return () => document.removeEventListener("visibilitychange", onChange);
+  }, []);
+  const activeList = activeId ? messages[activeId] : undefined;
+  const newestSaved = activeList?.filter((m) => !m.status).at(-1)?.id;
+  const myReadUpTo = active?.receipts.find((r) => r.userId === me.id)?.readUpTo ?? null;
+  useEffect(() => {
+    if (!activeId || !visible || !newestSaved) return;
+    if (myReadUpTo && myReadUpTo >= newestSaved) return;
+    void api.receipts(activeId, { readUpTo: newestSaved }).catch(() => {});
+  }, [activeId, visible, newestSaved, myReadUpTo]);
 
   return (
     <div className={`app ${active || composing || showSettings ? "has-main" : ""}`}>

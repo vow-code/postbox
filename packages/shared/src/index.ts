@@ -80,6 +80,19 @@ export const SendMessageBody = z.object({
 });
 export type SendMessageBody = z.infer<typeof SendMessageBody>;
 
+/**
+ * Moves your delivery and read markers forward in a chat. Each marker is a
+ * message id: everything up to and including it counts as delivered or read.
+ * Markers never move backwards, and reading implies delivery.
+ */
+export const ReceiptBody = z
+  .object({
+    deliveredUpTo: z.string().min(1).max(64).optional(),
+    readUpTo: z.string().min(1).max(64).optional(),
+  })
+  .refine((b) => b.deliveredUpTo || b.readUpTo, "Send deliveredUpTo or readUpTo");
+export type ReceiptBody = z.infer<typeof ReceiptBody>;
+
 export const ListMessagesQuery = z.object({
   /** Return messages created before this message id (for scrolling back). */
   before: z.string().optional(),
@@ -112,6 +125,13 @@ export interface MessageDto {
   clientId: string | null;
 }
 
+/** How far one member has received and read a chat (message ids; ids sort by time). */
+export interface ReceiptDto {
+  userId: string;
+  deliveredUpTo: string | null;
+  readUpTo: string | null;
+}
+
 export interface ChatDto {
   id: string;
   kind: "direct" | "group";
@@ -120,6 +140,8 @@ export interface ChatDto {
   members: UserDto[];
   lastMessage: MessageDto | null;
   createdAt: string;
+  /** One entry per member, used to show ✓✓ and read ticks. */
+  receipts: ReceiptDto[];
 }
 
 /** Signing in sets an httpOnly session cookie; the body only carries the user. */
@@ -147,6 +169,8 @@ export type ServerEvent =
   | { type: "hello"; userId: string }
   | { type: "chat.created"; chat: ChatDto }
   | { type: "message.created"; message: MessageDto }
+  /** A member's delivery or read marker moved forward. */
+  | { type: "receipt.updated"; chatId: string; receipt: ReceiptDto }
   /** Someone you share a chat with changed their profile (or you did, on another device). */
   | { type: "user.updated"; user: UserDto };
 

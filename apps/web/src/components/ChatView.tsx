@@ -21,6 +21,17 @@ export function ChatView({
   const [draft, setDraft] = useState("");
   const bottom = useRef<HTMLDivElement>(null);
   const names = new Map(chat.members.map((m) => [m.id, m.displayName]));
+  const others = chat.receipts.filter((r) => r.userId !== me.id);
+
+  /** ✓ saved, ✓✓ on everyone's device, blue ✓✓ read by everyone. Ids sort by time. */
+  function ticks(id: string) {
+    const readBy = others.filter((r) => r.readUpTo && r.readUpTo >= id);
+    const deliveredTo = others.filter((r) => r.deliveredUpTo && r.deliveredUpTo >= id);
+    const label = readBy.length ? `Read by ${readBy.map((r) => names.get(r.userId)).join(", ")}` : undefined;
+    if (others.length && readBy.length === others.length) return { mark: "✓✓", cls: "read", label };
+    if (others.length && deliveredTo.length === others.length) return { mark: "✓✓", cls: "", label: label ?? "Delivered" };
+    return { mark: "✓", cls: "", label: label ?? "Sent" };
+  }
   const invited = chat.members.filter((m) => !m.joined);
 
   // Braces matter: newer browsers return a Promise from scrollIntoView, and an
@@ -57,7 +68,17 @@ export function ChatView({
               <div className="meta">
                 {time(m.createdAt)}
                 {mine && m.status === "pending" && <span title="Sending"> · sending…</span>}
-                {mine && !m.status && <span title="Sent"> ✓</span>}
+                {mine &&
+                  !m.status &&
+                  (() => {
+                    const t = ticks(m.id);
+                    return (
+                      <span className={`ticks ${t.cls}`} title={t.label} aria-label={t.label}>
+                        {" "}
+                        {t.mark}
+                      </span>
+                    );
+                  })()}
               </div>
               {m.status === "failed" && (
                 <button className="retry" onClick={() => onRetry(m)}>

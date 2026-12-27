@@ -1,4 +1,13 @@
-import type { AuthResponse, ChatDto, MessageDto, OutboxEntry, ServerEvent, SessionDto, UserDto } from "@postbox/shared";
+import type {
+  AuthResponse,
+  ChatDto,
+  MessageDto,
+  OutboxEntry,
+  ReceiptDto,
+  ServerEvent,
+  SessionDto,
+  UserDto,
+} from "@postbox/shared";
 
 /**
  * The session lives in an httpOnly cookie that the browser sends by itself,
@@ -43,6 +52,8 @@ export const api = {
     call<MessageDto[]>("GET", `/api/chats/${chatId}/messages${before ? `?before=${before}` : ""}`),
   send: (chatId: string, body: string, clientId: string) =>
     call<MessageDto>("POST", `/api/chats/${chatId}/messages`, { body, clientId }),
+  receipts: (chatId: string, upTo: { deliveredUpTo?: string; readUpTo?: string }) =>
+    call<ReceiptDto>("POST", `/api/chats/${chatId}/receipts`, upTo),
   outbox: () => call<OutboxEntry[]>("GET", "/api/dev/outbox"),
 };
 

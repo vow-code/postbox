@@ -1,5 +1,5 @@
 import { newId } from "../ids.js";
-import type { Chat, LoginCode, Message, Session, Store, User } from "./types.js";
+import type { Chat, LoginCode, Message, Receipt, Session, Store, User } from "./types.js";
 
 /** In-memory store for development and tests. Data is lost on restart. */
 export class MemoryStore implements Store {
@@ -12,6 +12,7 @@ export class MemoryStore implements Store {
   private messages = new Map<string, Message[]>(); // chatId -> messages, oldest first
   private sessions = new Map<string, Session>();
   private byClientId = new Map<string, Message>(); // "senderId:clientId" -> message
+  private receipts = new Map<string, Map<string, Receipt>>(); // chatId -> userId -> cursors
 
   async findUserByEmail(email: string) {
     const id = this.usersByEmail.get(email);
@@ -155,6 +156,28 @@ export class MemoryStore implements Store {
 
   async isMember(chatId: string, userId: string) {
     return this.members.get(chatId)?.has(userId) ?? false;
+  }
+
+  async listReceipts(chatId: string) {
+    const members = [...(this.members.get(chatId) ?? [])];
+    const byUser = this.receipts.get(chatId);
+    return members.map((userId) => ({ ...(byUser?.get(userId) ?? { userId, deliveredUpTo: null, readUpTo: null }) }));
+  }
+
+  async advanceReceipt(chatId: string, userId: string, upTo: { delivered?: string; read?: string }) {
+    let byUser = this.receipts.get(chatId);
+    if (!byUser) this.receipts.set(chatId, (byUser = new Map()));
+    const current = byUser.get(userId) ?? { userId, deliveredUpTo: null, readUpTo: null };
+    const max = (a: string | null, b: string | undefined) => (!b ? a : !a || b > a ? b : a);
+    const readUpTo = max(current.readUpTo, upTo.read);
+    const deliveredUpTo = max(max(current.deliveredUpTo, upTo.delivered), readUpTo ?? undefined);
+    const next = { userId, deliveredUpTo, readUpTo };
+    byUser.set(userId, next);
+    return { ...next };
+  }
+
+  async findMessage(chatId: string, messageId: string) {
+    return (this.messages.get(chatId) ?? []).find((m) => m.id === messageId) ?? null;
   }
 
   async addMessage(message: Message) {

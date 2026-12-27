@@ -86,3 +86,6 @@ button.danger { background: #b91c1c; }
 .bubble.pending { opacity: 0.7; }
 .bubble.failed { outline: 1px solid #fca5a5; }
 .retry { display: block; margin-top: 0.3rem; background: none; color: #b91c1c; padding: 0; font-size: 0.78rem; }
+
+.ticks { letter-spacing: -0.15em; }
+.ticks.read { color: #0ea5e9; }

@@ -49,6 +49,12 @@ export interface Session {
   expiresAt: Date;
 }
 
+export interface Receipt {
+  userId: string;
+  deliveredUpTo: string | null;
+  readUpTo: string | null;
+}
+
 export interface Store {
   // users
   findUserByEmail(email: string): Promise<User | null>;
@@ -85,6 +91,15 @@ export interface Store {
   listChatsForUser(userId: string): Promise<Chat[]>;
   listMemberIds(chatId: string): Promise<string[]>;
   isMember(chatId: string, userId: string): Promise<boolean>;
+
+  // receipts
+  listReceipts(chatId: string): Promise<Receipt[]>;
+  /**
+   * Moves a member's cursors forward (never back; read also moves delivered).
+   * Returns the cursors after the update.
+   */
+  advanceReceipt(chatId: string, userId: string, upTo: { delivered?: string; read?: string }): Promise<Receipt>;
+  findMessage(chatId: string, messageId: string): Promise<Message | null>;
 
   // messages
   /**

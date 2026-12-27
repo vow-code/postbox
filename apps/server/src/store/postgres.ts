@@ -2,7 +2,7 @@ import { and, asc, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import * as schema from "../db/schema.js";
 import { newId } from "../ids.js";
-import type { Chat, LoginCode, Message, Session, Store, User } from "./types.js";
+import type { Chat, LoginCode, Message, Receipt, Session, Store, User } from "./types.js";
 
 const { users, loginCodes, chats, chatMembers, messages, sessions } = schema;
 
@@ -176,6 +176,39 @@ export class PostgresStore implements Store {
       .where(and(eq(chatMembers.chatId, chatId), eq(chatMembers.userId, userId)))
       .limit(1);
     return rows.length > 0;
+  }
+
+  async listReceipts(chatId: string): Promise<Receipt[]> {
+    return this.db
+      .select({ userId: chatMembers.userId, deliveredUpTo: chatMembers.deliveredUpTo, readUpTo: chatMembers.readUpTo })
+      .from(chatMembers)
+      .where(eq(chatMembers.chatId, chatId))
+      .orderBy(asc(chatMembers.joinedAt), asc(chatMembers.userId));
+  }
+
+  async advanceReceipt(chatId: string, userId: string, upTo: { delivered?: string; read?: string }): Promise<Receipt> {
+    // GREATEST in one UPDATE keeps cursors monotonic even under concurrent requests.
+    // COLLATE "C" compares ids byte by byte, which is how they're designed to sort.
+    const read = upTo.read
+      ? sql`greatest(coalesce(${chatMembers.readUpTo}, '') collate "C", ${upTo.read} collate "C")`
+      : sql`${chatMembers.readUpTo}`;
+    const delivered = sql`nullif(greatest(coalesce(${chatMembers.deliveredUpTo}, '') collate "C", ${upTo.delivered ?? ""} collate "C", ${upTo.read ?? ""} collate "C"), '')`;
+    const [row] = await this.db
+      .update(chatMembers)
+      .set({ readUpTo: read, deliveredUpTo: delivered })
+      .where(and(eq(chatMembers.chatId, chatId), eq(chatMembers.userId, userId)))
+      .returning({ userId: chatMembers.userId, deliveredUpTo: chatMembers.deliveredUpTo, readUpTo: chatMembers.readUpTo });
+    if (!row) throw new Error(`${userId} is not in ${chatId}`);
+    return row;
+  }
+
+  async findMessage(chatId: string, messageId: string) {
+    const [row] = await this.db
+      .select()
+      .from(messages)
+      .where(and(eq(messages.chatId, chatId), eq(messages.id, messageId)))
+      .limit(1);
+    return row ?? null;
   }
 
   async addMessage(message: Message) {

@@ -4,7 +4,7 @@
 
 Phone numbers are personal. Sharing one to join a group chat with a club, a class or people you just met shouldn't be the price of talking. In Postbox you sign in with a code sent to your email, pick an @username, and start chats by @username. To bring in someone new, type their email: they get an invite, and the chat is waiting for them the first time they sign in.
 
-> Status: **day 7 of a 30 day build**, pushed daily. See [the roadmap](docs/ROADMAP.md).
+> Status: **day 8 of a 30 day build**, pushed daily. See [the roadmap](docs/ROADMAP.md).
 
 ## What works today
 
@@ -17,10 +17,11 @@ Phone numbers are personal. Sharing one to join a group chat with a club, a clas
 - Real email (day 3) through Resend, Brevo or any SMTP server, with HTML and plain-text versions. Locally it prints emails instead, so you need no account to develop.
 - Real-time delivery over websockets to every open tab or device, with automatic reconnect.
 - No duplicate messages (day 7): each message carries a client-made id, so retries after a dropped connection are saved and delivered once. Messages appear instantly as "sending…", then show ✓, or offer "tap to retry" if they couldn't be sent.
+- Read receipts (day 8): ✓ saved, ✓✓ delivered to every member's device, blue ✓✓ read by everyone, updating live. Hover to see who read it in a group.
 - Message history with cursor pagination.
 - Postgres storage (day 2) with versioned SQL migrations that run on startup. Locally it uses PGlite, a real Postgres engine built into the app, so there's nothing to install; in production it connects to any Postgres via `DATABASE_URL`.
 - A responsive React web app, and a dev inbox panel that shows "sent" emails so you can demo several users without real inboxes.
-- 85 tests locally and 112 in CI. The server's behaviour tests run against the in-memory store, PGlite, and in CI a real Postgres server, so the stores can't drift apart.
+- 89 tests locally and 120 in CI. The server's behaviour tests run against the in-memory store, PGlite, and in CI a real Postgres server, so the stores can't drift apart.
 
 ## Architecture
 
@@ -48,6 +49,7 @@ Design choices worth knowing:
 - **Race-safe writes.** Inviting the same email twice at once creates one user, and two people opening the same direct chat at once get one chat, enforced by unique constraints rather than application checks.
 - **One contract.** Request bodies and websocket events are defined once in `packages/shared` and checked by the TypeScript compiler on both sides.
 - **Time-sortable ids** (`msg_<time><counter><random>`) make "messages before X" pagination a string comparison in any store.
+- **Receipts as cursors.** Each member has a delivered and a read marker (a message id). Because ids sort by time, "read" is `id <= readUpTo`, so storage is O(members), not O(messages × members), and markers only move forward with a single `GREATEST` update.
 - **Revocable sessions, not JWTs.** A random token lives in the cookie and only its HMAC is stored, so signing out takes effect immediately and a database leak can't be replayed.
 - **Private by default.** The API decides per viewer what each user looks like, so another person's email never leaves the server, not even in websocket events.
 - **No account enumeration.** Requesting a code always answers 204; a chat you're not in answers 404, the same as one that doesn't exist.
@@ -120,7 +122,8 @@ npm start           # runs the production build; the API also serves the web app
 | POST | `/api/chats` | `{ to: ["@ravi", "new@example.com"], name? }` One person makes a direct chat, more makes a group (needs a name). |
 | GET | `/api/chats/:id/messages` | `?limit=50&before=<messageId>` oldest to newest. |
 | POST | `/api/chats/:id/messages` | `{ body, clientId? }` sends a message and pushes it to members. Repeating a `clientId` returns the original (200) instead of a duplicate. |
-| GET | `/ws` | Websocket, authenticated by the session cookie. Events: `hello`, `chat.created`, `message.created`, `user.updated`. |
+| POST | `/api/chats/:id/receipts` | `{ deliveredUpTo?, readUpTo? }` moves your markers forward (never back); members get `receipt.updated`. |
+| GET | `/ws` | Websocket, authenticated by the session cookie. Events: `hello`, `chat.created`, `message.created`, `receipt.updated`, `user.updated`. |
 | GET | `/api/health` | Liveness check. |
 
 Browsers authenticate with the `postbox_session` cookie. Other clients can send the same token as `Authorization: Bearer <token>`.

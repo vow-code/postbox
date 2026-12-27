@@ -1,4 +1,4 @@
-import { CreateChatBody, ListMessagesQuery, SendMessageBody, parseRecipient } from "@postbox/shared";
+import { CreateChatBody, ListMessagesQuery, ReceiptBody, SendMessageBody, parseRecipient } from "@postbox/shared";
 import type { FastifyInstance } from "fastify";
 import type { AppContext } from "../context.js";
 import { HttpError } from "../errors.js";
@@ -32,5 +32,11 @@ export async function chatRoutes(app: FastifyInstance, ctx: AppContext) {
     const { message, created } = await ctx.chats.sendMessage(req.user!, req.params.id, body, clientId);
     // 201 for a new message, 200 when a retry matched one that was already saved.
     return reply.code(created ? 201 : 200).send(message);
+  });
+
+  /** Delivery and read receipts: move your markers forward in a chat. */
+  app.post<{ Params: { id: string } }>("/api/chats/:id/receipts", auth, async (req) => {
+    const body = parse(ReceiptBody, req.body);
+    return ctx.chats.markReceipts(req.user!, req.params.id, body);
   });
 }

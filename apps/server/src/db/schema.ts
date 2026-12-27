@@ -50,6 +50,13 @@ export const chatMembers = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().defaultNow(),
+    /**
+     * Receipts as two cursors per member instead of a row per message per reader:
+     * a message is delivered/read for this member if its id <= the cursor.
+     * O(members) storage, and one UPDATE marks a whole backlog as read.
+     */
+    deliveredUpTo: text("delivered_up_to"),
+    readUpTo: text("read_up_to"),
   },
   (t) => [primaryKey({ columns: [t.chatId, t.userId] }), index("chat_members_user_idx").on(t.userId)],
 );

@@ -142,6 +142,24 @@ export class ChatService {
     return { message: dto, created };
   }
 
+  /**
+   * Moves the caller's delivered/read markers forward and tells the chat, so
+   * senders' ticks update live. Markers must name a message in this chat.
+   */
+  async markReceipts(me: User, chatId: string, upTo: { deliveredUpTo?: string; readUpTo?: string }) {
+    await this.requireMember(chatId, me.id);
+    for (const id of [upTo.deliveredUpTo, upTo.readUpTo]) {
+      if (id && !(await this.store.findMessage(chatId, id))) throw new HttpError(400, "That message isn't in this chat.");
+    }
+    const before = (await this.store.listReceipts(chatId)).find((r) => r.userId === me.id);
+    const receipt = await this.store.advanceReceipt(chatId, me.id, { delivered: upTo.deliveredUpTo, read: upTo.readUpTo });
+    const changed = before?.deliveredUpTo !== receipt.deliveredUpTo || before?.readUpTo !== receipt.readUpTo;
+    if (changed) {
+      this.hub.sendTo(await this.store.listMemberIds(chatId), { type: "receipt.updated", chatId, receipt });
+    }
+    return receipt;
+  }
+
   private async requireMember(chatId: string, userId: string) {
     const chat = await this.store.findChatById(chatId);
     // Same answer for "doesn't exist" and "not yours", so ids can't be probed.
@@ -171,6 +189,7 @@ export class ChatService {
       members: members.map((m) => toUserDto(m, viewerId)),
       lastMessage: last ? toMessageDto(last) : null,
       createdAt: chat.createdAt.toISOString(),
+      receipts: await this.store.listReceipts(chat.id),
     };
   }
 }

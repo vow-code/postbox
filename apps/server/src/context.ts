@@ -10,6 +10,7 @@ import type { ChatService } from "./services/chats.js";
 import type { SuggestService } from "./services/suggest.js";
 import type { DigestService } from "./services/digest.js";
 import type { Signer } from "./auth/signed.js";
+import type { ReplyAddresses } from "./mail/inbound.js";
 import type { Session, Store, User } from "./store/types.js";
 
 declare module "fastify" {
@@ -34,6 +35,8 @@ export interface AppContext {
   suggest: SuggestService | null;
   digest: DigestService;
   signer: Signer;
+  /** Reply-by-email addresses, when REPLY_DOMAIN is set. */
+  replies: ReplyAddresses | null;
   /** Resolves the session from the cookie (or a Bearer header for API clients). */
   authenticate: (req: FastifyRequest) => Promise<{ user: User; session: Session } | null>;
   requireUser: (req: FastifyRequest, reply: FastifyReply) => Promise<void>;

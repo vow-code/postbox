@@ -24,6 +24,8 @@ import { chatRoutes } from "./routes/chats.js";
 import { meRoutes } from "./routes/me.js";
 import { realtimeRoutes } from "./routes/realtime.js";
 import { digestRoutes } from "./routes/digest.js";
+import { inboundRoutes } from "./routes/inbound.js";
+import { ReplyAddresses } from "./mail/inbound.js";
 import { userRoutes } from "./routes/users.js";
 import { AuthService } from "./services/auth.js";
 import { CatchUpService } from "./services/catchup.js";
@@ -85,6 +87,7 @@ export async function buildApp({
   }
   const presence = new PresenceService(store, hub, registry, presenceGraceMs, logError);
   const signer = new Signer(config.JWT_SECRET);
+  const replies = config.REPLY_DOMAIN ? new ReplyAddresses(signer, config.REPLY_DOMAIN) : null;
   app.addHook("onClose", async () => {
     ctx.digest.stop();
     presence.close();
@@ -134,9 +137,11 @@ export async function buildApp({
     digest: new DigestService(store, registry, outbox, signer, {
       appUrl: config.APP_URL,
       awayMs: config.DIGEST_AWAY_MINUTES * 60_000,
+      replyAddress: replies ? (userId, chatId) => replies.for(userId, chatId) : undefined,
       log: logError,
     }),
     signer,
+    replies,
     authenticate,
     async requireUser(req) {
       const auth = await authenticate(req);
@@ -181,6 +186,10 @@ export async function buildApp({
   await app.register(async (scope) => chatRoutes(scope, ctx));
   await app.register(async (scope) => realtimeRoutes(scope, ctx));
   await app.register(async (scope) => digestRoutes(scope, ctx));
+  if (replies && config.INBOUND_SECRET) {
+    const secret = config.INBOUND_SECRET;
+    await app.register(async (scope) => inboundRoutes(scope, ctx, replies, secret));
+  }
 
   // Dev/demo only: show "sent" emails in the app so a demo needs no real inbox.
   const showOutbox = config.DEMO_OUTBOX ?? config.NODE_ENV !== "production";

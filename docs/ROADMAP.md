@@ -35,7 +35,7 @@ The hard problem every messenger has to solve, and a strong interview story.
 ## Phase 5: Email superpowers (days 17 to 18)
 
 - [x] **Day 17** Email notifications for unread messages while you're offline, batched into a digest, with per-user settings.
-- [ ] **Day 18** Reply by email: answering a notification posts into the chat, through an inbound email webhook with signed reply addresses.
+- [x] **Day 18** Reply by email: answering a notification posts into the chat, through an inbound email webhook with signed reply addresses.
 
 ## Phase 6: Production polish (days 19 to 20)
 

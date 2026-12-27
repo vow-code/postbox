@@ -30,10 +30,14 @@ async function makeStore(kind: StoreKind): Promise<{ store: Store; close: () => 
 
 export async function makeApp(
   kind: StoreKind = "memory",
-  { presenceGraceMs = 0, llm }: { presenceGraceMs?: number; llm?: LlmProvider | null } = {},
+  {
+    presenceGraceMs = 0,
+    llm,
+    env = {},
+  }: { presenceGraceMs?: number; llm?: LlmProvider | null; env?: Record<string, string> } = {},
 ) {
   const mailer = new ConsoleMailer(() => {});
-  const config = loadConfig({ NODE_ENV: "test", JWT_SECRET: "test-secret-at-least-16-chars" });
+  const config = loadConfig({ NODE_ENV: "test", JWT_SECRET: "test-secret-at-least-16-chars", ...env });
   const { store, close } = await makeStore(kind);
   const { app, ctx } = await buildApp({ config, mailer, store, logger: false, presenceGraceMs, llm });
   app.addHook("onClose", close);

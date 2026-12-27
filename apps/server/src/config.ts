@@ -27,6 +27,13 @@ const EnvSchema = z.object({
   DIGEST_AWAY_MINUTES: z.coerce.number().int().min(1).default(30),
   /** How often each server looks for digests to send; 0 turns digests off. */
   DIGEST_EVERY_MINUTES: z.coerce.number().int().min(0).default(5),
+  /**
+   * Reply by email: the domain whose mail is forwarded to /api/inbound/email
+   * (e.g. reply.example.com), and the secret the forwarder sends. Both unset:
+   * digests carry no reply address.
+   */
+  REPLY_DOMAIN: z.string().optional(),
+  INBOUND_SECRET: z.string().min(16, "INBOUND_SECRET must be at least 16 characters").optional(),
   /** Connections each server keeps to Postgres. Mind the database's own limit across all servers. */
   DB_POOL_SIZE: z.coerce.number().int().min(1).max(200).default(10),
   /** Folder for the built-in PGlite database used when DATABASE_URL is unset. */
@@ -65,6 +72,9 @@ const Checked = EnvSchema.superRefine((env, ctx) => {
   }
   if (env.AI_PROVIDER === "claude" && !env.ANTHROPIC_API_KEY) {
     ctx.addIssue({ code: "custom", path: ["ANTHROPIC_API_KEY"], message: "is required when AI_PROVIDER=claude" });
+  }
+  if (env.REPLY_DOMAIN && !env.INBOUND_SECRET) {
+    ctx.addIssue({ code: "custom", path: ["INBOUND_SECRET"], message: "is required when REPLY_DOMAIN is set" });
   }
   if (env.MAILER === "smtp" && !env.SMTP_URL) {
     ctx.addIssue({ code: "custom", path: ["SMTP_URL"], message: "is required when MAILER=smtp" });

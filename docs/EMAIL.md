@@ -69,3 +69,34 @@ Digests go through the same mailer as sign-in codes. With `MAILER=console`
 they only appear in the server log and the demo inbox. Each one carries a
 `List-Unsubscribe` header with one-click support, so Gmail and other mail apps
 show their own unsubscribe button.
+
+## Reply by email
+
+With this on, a digest about one chat can be answered by replying to the
+email, and digests about several chats include a reply link per chat. The
+reply appears in the chat as a normal message, live for everyone.
+
+How it works: each digest carries a personal address like
+`r-<chat>.<you>.<signature>@reply.example.com`. The signature (an HMAC) ties it
+to one person in one chat, so editing it to post elsewhere or as someone else
+fails. Mail to that domain is forwarded to `POST /api/inbound/email` with a
+shared secret. Postbox checks the secret, the signature, that the sender's
+email matches the account, and that they're still in the chat, then posts
+only the new text (the quoted email and signature are cut off). The email's
+Message-ID makes forwarder retries safe.
+
+It needs a domain you control. One free way, with Cloudflare:
+
+1. Add your domain to Cloudflare and turn on **Email Routing** for it.
+2. Create a Worker from `deploy/cloudflare-email-worker.js` (it uses the
+   `postal-mime` package to read the email). Give it two variables:
+   `POSTBOX_URL` (your app's address) and `INBOUND_SECRET` (a long random
+   string).
+3. In Email Routing, add a catch-all rule for the reply subdomain (for
+   example `*@reply.example.com`) that sends mail to that Worker.
+4. On the Postbox server set `REPLY_DOMAIN=reply.example.com` and the same
+   `INBOUND_SECRET`.
+
+Email "From" headers can be forged, so the sender check stops casual misuse
+rather than a determined attacker. Have the forwarder reject mail that fails
+SPF, DKIM or DMARC to close most of that gap.

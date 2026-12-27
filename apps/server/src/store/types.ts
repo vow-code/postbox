@@ -143,6 +143,11 @@ export interface Store {
   findMessage(chatId: string, messageId: string): Promise<Message | null>;
   /** Messages by id within one chat (ids from elsewhere are ignored). */
   findMessagesByIds(chatId: string, ids: string[]): Promise<Message[]>;
+  /**
+   * Newest first: user messages in the person's chats whose words start with
+   * every one of `terms` (lower case letters and digits only). Deleted messages never match.
+   */
+  searchMessages(userId: string, terms: string[], opts: { chatId?: string; before?: string; limit: number }): Promise<Message[]>;
   /** Edits a message's body, or deletes it for everyone (erasing the body and its reactions). */
   updateMessage(chatId: string, messageId: string, change: { body: string; editedAt: Date } | { deletedAt: Date }): Promise<Message | null>;
   /** Sets or (with null) removes a person's reaction on a message. */

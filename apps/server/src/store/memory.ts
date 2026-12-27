@@ -2,6 +2,8 @@ import { newId } from "../ids.js";
 import type { Chat, LoginCode, Message, Receipt, Session, Store, User } from "./types.js";
 
 /** In-memory store for development and tests. Data is lost on restart. */
+const WORD = /[\p{L}\p{M}\p{N}]+/gu;
+
 export class MemoryStore implements Store {
   private users = new Map<string, User>();
   private usersByEmail = new Map<string, string>();
@@ -307,6 +309,20 @@ export class MemoryStore implements Store {
     return messageIds.flatMap((messageId) =>
       [...(this.reactions.get(messageId) ?? [])].map(([userId, emoji]) => ({ messageId, userId, emoji })),
     );
+  }
+
+  async searchMessages(userId: string, terms: string[], opts: { chatId?: string; before?: string; limit: number }) {
+    const hits: Message[] = [];
+    for (const [chatId, list] of this.messages) {
+      if (opts.chatId && chatId !== opts.chatId) continue;
+      if (!this.members.get(chatId)?.has(userId)) continue;
+      for (const m of list) {
+        if (m.kind !== "user" || m.deletedAt || (opts.before && m.id >= opts.before)) continue;
+        const words = m.body.toLowerCase().match(WORD) ?? [];
+        if (terms.every((t) => words.some((w) => w.startsWith(t)))) hits.push(m);
+      }
+    }
+    return hits.sort((a, b) => (a.id < b.id ? 1 : -1)).slice(0, opts.limit);
   }
 
   async updateMessage(chatId: string, messageId: string, change: { body: string; editedAt: Date } | { deletedAt: Date }) {

@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, getTableColumns, gt, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import * as schema from "../db/schema.js";
 import { newId } from "../ids.js";
@@ -358,6 +358,27 @@ export class PostgresStore implements Store {
       .from(messageReactions)
       .where(inArray(messageReactions.messageId, messageIds))
       .orderBy(asc(messageReactions.createdAt));
+  }
+
+  async searchMessages(userId: string, terms: string[], opts: { chatId?: string; before?: string; limit: number }) {
+    // Terms are letters and digits only (the service strips everything else),
+    // so they can't carry tsquery syntax. Each one matches as a word prefix.
+    const query = terms.map((t) => `${t}:*`).join(" & ");
+    return this.db
+      .select(getTableColumns(messages))
+      .from(messages)
+      .innerJoin(chatMembers, and(eq(chatMembers.chatId, messages.chatId), eq(chatMembers.userId, userId)))
+      .where(
+        and(
+          sql`"messages"."search" @@ to_tsquery('simple', ${query})`,
+          eq(messages.kind, "user"),
+          isNull(messages.deletedAt),
+          opts.chatId ? eq(messages.chatId, opts.chatId) : undefined,
+          opts.before ? lt(messages.id, opts.before) : undefined,
+        ),
+      )
+      .orderBy(desc(messages.id))
+      .limit(opts.limit);
   }
 
   async updateMessage(chatId: string, messageId: string, change: { body: string; editedAt: Date } | { deletedAt: Date }) {

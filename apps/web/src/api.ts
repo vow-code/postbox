@@ -1,4 +1,4 @@
-import type { AuthResponse, CatchUpResponse, ChatDto, ClientEvent, FeaturesDto, MessageDto, OutboxEntry, PresenceDto, ReactionDto, ReceiptDto, ServerEvent, SessionDto, SuggestRepliesResponse, SyncResponse, UserDto } from "@postbox/shared";
+import type { AuthResponse, CatchUpResponse, ChatDto, ClientEvent, FeaturesDto, MessageDto, OutboxEntry, PresenceDto, ReactionDto, ReceiptDto, SearchResponse, ServerEvent, SessionDto, SuggestRepliesResponse, SyncResponse, UserDto } from "@postbox/shared";
 
 /**
  * The session lives in an httpOnly cookie that the browser sends by itself,
@@ -45,6 +45,8 @@ export const api = {
     call<MessageDto[]>("GET", `/api/chats/${chatId}/messages${before ? `?before=${before}` : ""}`),
   send: (chatId: string, body: string, clientId: string, replyToId?: string) =>
     call<MessageDto>("POST", `/api/chats/${chatId}/messages`, { body, clientId, replyToId }),
+  search: (q: string, before?: string) =>
+    call<SearchResponse>("GET", `/api/search?q=${encodeURIComponent(q)}${before ? `&before=${encodeURIComponent(before)}` : ""}`),
   editMessage: (chatId: string, messageId: string, body: string) =>
     call<MessageDto>("PATCH", `/api/chats/${chatId}/messages/${messageId}`, { body }),
   deleteMessage: (chatId: string, messageId: string) =>

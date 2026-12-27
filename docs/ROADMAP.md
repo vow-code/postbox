@@ -47,7 +47,7 @@ The hard problem every messenger has to solve, and a strong interview story.
 - [x] **Day 21** Group admin: add or remove members, rename, leave, system messages.
 - [x] **Day 22** Replies that quote a message, and emoji reactions.
 - [x] **Day 23** Edit and delete for everyone, within a time window.
-- [ ] **Day 24** Full text search across your messages (Postgres `tsvector`).
+- [x] **Day 24** Full text search across your messages (Postgres `tsvector`).
 - [ ] **Day 25** Block and report, and choose who can start a chat with you.
 
 ## Phase 8: Later (days 26 to 30)

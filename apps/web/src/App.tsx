@@ -4,6 +4,7 @@ import { ApiError, type Realtime, api, connectRealtime } from "./api";
 import { TYPING_TTL_MS, typingNow } from "./presence";
 import { type LocalMessage, mergeHistory, newClientId, pendingMessage, reconcile, setStatus, applyUpdate, withReaction, withRetry } from "./outbox";
 import { ChatView } from "./components/ChatView";
+import { Search } from "./components/Search";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { NewChat } from "./components/NewChat";
 import { Settings } from "./components/Settings";
@@ -48,6 +49,10 @@ function Messenger({
   const [chats, setChats] = useState<ChatDto[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Record<string, LocalMessage[]>>({});
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+  const [searching, setSearching] = useState(false);
+  const [focus, setFocus] = useState<{ chatId: string; messageId: string; at: number } | null>(null);
   const loaded = useRef(new Set<string>());
   const [composing, setComposing] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -304,6 +309,37 @@ function Messenger({
     [me.id],
   );
 
+  /**
+   * Opens a chat at one message (from search): loads its history, then older
+   * pages until that message is in it (up to 10 pages back), and scrolls to it.
+   */
+  const jumpTo = useCallback(async (chatId: string, messageId: string) => {
+    setActiveId(chatId);
+    setComposing(false);
+    setShowSettings(false);
+    const put = (list: LocalMessage[]) => setMessages((all) => ({ ...all, [chatId]: list }));
+    let list = messagesRef.current[chatId];
+    if (!list || !loaded.current.has(chatId)) {
+      loaded.current.add(chatId);
+      const history = await api.messages(chatId);
+      history.forEach((m) => saw(m.id));
+      list = mergeHistory(history, messagesRef.current[chatId] ?? []);
+      put(list);
+    }
+    for (let page = 0; page < 10 && !list.some((m) => m.id === messageId); page++) {
+      const oldest = list.find((m) => !m.status)?.id;
+      if (!oldest) break;
+      const older = await api.messages(chatId, oldest);
+      if (!older.length) break;
+      list = mergeHistory(older, list);
+      put(list);
+    }
+    setFocus({ chatId, messageId, at: Date.now() });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const allNames = new Map(chats.flatMap((c) => c.members.map((m) => [m.id, m.id === me.id ? "You" : m.displayName] as const)));
+
   const active = chats.find((c) => c.id === activeId) ?? null;
 
   // Mark the open chat as read up to its newest saved message while the tab is visible.
@@ -352,7 +388,12 @@ function Messenger({
         <button className="new" onClick={() => (setComposing(true), setActiveId(null), setShowSettings(false))}>
           + New chat
         </button>
-        <ul className="chat-list">
+        <Search
+          names={allNames}
+          onActive={setSearching}
+          onOpen={(r) => void jumpTo(r.message.chatId, r.message.id)}
+        />
+        <ul className="chat-list" hidden={searching}>
           {chats.length === 0 && <li className="muted small">No chats yet. Start one with someone's @username or email.</li>}
           {chats.map((c) => (
             <li key={c.id}>
@@ -395,6 +436,7 @@ function Messenger({
             <ChatView
               key={active.id}
               chat={active}
+              focus={focus?.chatId === active.id ? focus : undefined}
               catchUp={
                 catchUpProvider
                   ? {

@@ -49,6 +49,29 @@ Open http://localhost:8080 in two browsers. Each response carries an
 `X-Served-By` header, so you can see requests landing on both servers while
 messages, typing and online status still flow between them.
 
+## Search
+
+Messages have a generated `tsvector` column (`to_tsvector('simple', body)`) with
+a GIN index (migration 0010). The `simple` configuration lower-cases and splits
+words without stemming or stop words, so it behaves the same in every language,
+and each search word is matched as a prefix (`din:*`), so results appear while
+you type. The server keeps only letters and digits from the query, so no
+`tsquery` syntax can get through. Highlighting is done in TypeScript, the same
+for both stores, and sent as plain text pieces (no HTML).
+
+`EXPLAIN ANALYZE` on 200,000 messages across 200 chats (Postgres 16, realistic
+word frequencies):
+
+| Query | Plan | Time |
+| --- | --- | --- |
+| A word in one message | GIN index scan, then membership check | 0.27 ms |
+| A word in a sixth of all messages | Newest-first index scan, stops after 21 hits | 0.06 ms |
+
+One caution from the experiment: with artificial data where almost every word is
+unique (random hashes), Postgres misjudges how rare a prefix is and scans the
+table newest-first instead (about 30 ms here). Real chat text doesn't look like
+that, but it's the first thing to check if search ever gets slow.
+
 ## Tests
 
 `apps/server/test/cluster.test.ts` starts two server instances against one

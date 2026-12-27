@@ -1,4 +1,4 @@
-import { type ChatDto, DELETE_WINDOW_MS, EDIT_WINDOW_MS, type MessageDto } from "@postbox/shared";
+import { type ChatDto, DELETE_WINDOW_MS, EDIT_WINDOW_MS, type MessageDto, type SearchResponse } from "@postbox/shared";
 import { RateLimiter } from "../auth/rate-limit.js";
 import { HttpError } from "../errors.js";
 import type { Mailer } from "../mail/mailer.js";
@@ -31,6 +31,51 @@ export function toMessageDto(m: Message, replyTo?: Message | null, reactions: Re
   };
 }
 
+const WORD = /[\p{L}\p{M}\p{N}]+/gu;
+
+/** The words of a search box, lower-cased, letters and digits only, at most 8. */
+export function searchTerms(q: string): string[] {
+  return [...new Set((q.toLowerCase().match(WORD) ?? []).map((t) => t.slice(0, 40)))].slice(0, 8);
+}
+
+/**
+ * Up to ~140 characters of the body around the first match, split into
+ * pieces with the matching words marked, so the app can highlight them
+ * without handling HTML.
+ */
+export function snippet(body: string, terms: string[], around = 60): { text: string; match: boolean }[] {
+  const words = [...body.matchAll(WORD)];
+  const hits = words.filter((w) => terms.some((t) => w[0].toLowerCase().startsWith(t)));
+  const first = hits[0]?.index ?? 0;
+  let start = Math.max(0, first - around);
+  let end = Math.min(body.length, first + around * 1.4);
+  // Don't cut words in half.
+  if (start > 0) start = words.find((w) => w.index! >= start)?.index ?? start;
+  if (end < body.length) {
+    const last = words.filter((w) => w.index! + w[0].length <= end).at(-1);
+    if (last) end = last.index! + last[0].length;
+  }
+  const pieces: { text: string; match: boolean }[] = [];
+  const push = (text: string, match: boolean) => {
+    if (!text) return;
+    const prev = pieces.at(-1);
+    if (prev && prev.match === match) prev.text += text;
+    else pieces.push({ text, match });
+  };
+  if (start > 0) push("…", false);
+  let at = start;
+  for (const w of hits) {
+    const i = w.index!;
+    if (i < start || i + w[0].length > end) continue;
+    push(body.slice(at, i), false);
+    push(w[0], true);
+    at = i + w[0].length;
+  }
+  push(body.slice(at, end), false);
+  if (end < body.length) push("…", false);
+  return pieces;
+}
+
 export type Recipient = { username: string } | { email: string };
 
 export interface InviteOptions {
@@ -49,6 +94,7 @@ export class ChatService {
   private sendsByUser = new RateLimiter(120, 60 * 1000);
   private chatsByUser = new RateLimiter(30, 60 * 60 * 1000);
   private receiptsByUser = new RateLimiter(600, 60 * 1000);
+  private searchesByUser = new RateLimiter(60, 60 * 1000);
 
   constructor(
     private store: Store,
@@ -253,6 +299,25 @@ export class ChatService {
     const { reactions } = toMessageDto(message, null, await this.store.listReactions([messageId]));
     this.hub.sendTo(members, { type: "reactions.updated", chatId, messageId, reactions });
     return reactions;
+  }
+
+  /** Searches the caller's chats, newest first, with the matching words marked in a snippet. */
+  async search(me: User, query: { q: string; chatId?: string; before?: string; limit: number }): Promise<SearchResponse> {
+    if (!this.searchesByUser.take(me.id)) throw new HttpError(429, "Too many searches. Wait a moment.");
+    const terms = searchTerms(query.q);
+    if (!terms.length) return { results: [], hasMore: false };
+    if (query.chatId) await this.requireMember(query.chatId, me.id);
+    const rows = await this.store.searchMessages(me.id, terms, { chatId: query.chatId, before: query.before, limit: query.limit + 1 });
+    const page = rows.slice(0, query.limit);
+    const titles = new Map<string, string>();
+    for (const chatId of new Set(page.map((m) => m.chatId))) {
+      const chat = await this.store.findChatById(chatId);
+      if (chat) titles.set(chatId, (await this.toChatDto(chat, me.id)).title);
+    }
+    return {
+      results: page.map((m) => ({ message: toMessageDto(m), chatTitle: titles.get(m.chatId) ?? "Chat", snippet: snippet(m.body, terms) })),
+      hasMore: rows.length > query.limit,
+    };
   }
 
   /** Edit your own message within EDIT_WINDOW_MS of sending it. */

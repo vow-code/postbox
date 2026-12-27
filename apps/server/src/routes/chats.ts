@@ -1,6 +1,7 @@
 import {
   AddMembersBody,
   ReactionBody,
+  SearchQuery,
   EditMessageBody,
   RenameChatBody,
   SetRoleBody,
@@ -38,6 +39,9 @@ export async function chatRoutes(app: FastifyInstance, ctx: AppContext) {
     );
     return reply.code(created ? 201 : 200).send(chat);
   });
+
+  /** Search messages across your chats (or one chat with ?chatId=). */
+  app.get("/api/search", auth, async (req) => ctx.chats.search(req.user!, parse(SearchQuery, req.query)));
 
   app.get<{ Params: { id: string } }>("/api/chats/:id/messages", auth, async (req) => {
     const query = parse(ListMessagesQuery, req.query);

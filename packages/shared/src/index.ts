@@ -156,6 +156,15 @@ export const ListMessagesQuery = z.object({
 });
 export type ListMessagesQuery = z.infer<typeof ListMessagesQuery>;
 
+/** Search your messages; `chatId` limits it to one chat, `before` pages back. */
+export const SearchQuery = z.object({
+  q: z.string().trim().min(2, "Type at least 2 characters").max(100),
+  chatId: z.string().optional(),
+  before: z.string().optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+});
+export type SearchQuery = z.infer<typeof SearchQuery>;
+
 // ---------- Resources returned by the API ----------
 
 export interface UserDto {
@@ -201,6 +210,19 @@ export const EditMessageBody = z.object({
   body: z.string().trim().min(1, "Message is empty").max(4000),
 });
 export type EditMessageBody = z.infer<typeof EditMessageBody>;
+
+/** One search hit: the message, where it is, and a snippet with the matching words marked. */
+export interface SearchResultDto {
+  message: MessageDto;
+  chatTitle: string;
+  snippet: { text: string; match: boolean }[];
+}
+
+export interface SearchResponse {
+  results: SearchResultDto[];
+  /** Pass the last result's message id as `before` to get older hits. */
+  hasMore: boolean;
+}
 
 export interface ReactionDto {
   emoji: string;

@@ -121,3 +121,13 @@ button.reaction.mine { border-color: var(--brand); background: #e6f4f1; }
 .emoji-picker button { background: none; padding: 0.15rem 0.3rem; font-size: 1.1rem; }
 .deleted { font-style: italic; color: #777; }
 .composer-error { padding: 0.3rem 0.75rem 0; }
+
+/* Search (day 24) */
+.search { padding: 0 1rem 0.5rem; }
+.search input { width: 100%; box-sizing: border-box; padding: 0.5rem 0.7rem; border: 1px solid #ddd; border-radius: 8px; }
+.search-results { list-style: none; margin: 0.5rem 0 0; padding: 0; }
+.search-results li > button:not(.link) { display: flex; flex-direction: column; gap: 0.15rem; width: 100%; text-align: left; background: none; color: inherit; border-radius: 8px; padding: 0.5rem; }
+.search-results li > button:not(.link):hover { background: #f3f3f3; }
+.search-results mark { background: #fde68a; color: inherit; border-radius: 2px; }
+@keyframes flash { from { box-shadow: 0 0 0 3px #fbbf24; } to { box-shadow: 0 0 0 3px transparent; } }
+.bubble.flash { animation: flash 2s ease-out; }

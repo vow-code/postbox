@@ -28,6 +28,7 @@ export function ChatView({
   onReact = () => {},
   onEdit = async () => {},
   onDelete = async () => {},
+  focus,
   onTyping = () => {},
   catchUp,
   onLeft = () => {},
@@ -45,6 +46,8 @@ export function ChatView({
   /** Your own message, within the edit window. Rejects with a message to show on failure. */
   onEdit?: (message: LocalMessage, body: string) => Promise<void>;
   onDelete?: (message: LocalMessage) => Promise<void>;
+  /** Scroll to and flash this message (from search). `at` makes a repeat jump count. */
+  focus?: { messageId: string; at: number };
   onTyping?: () => void;
   onLeft?: () => void;
   /** Present when the server has "Catch me up" switched on. */
@@ -169,9 +172,23 @@ export function ChatView({
 
   // Braces matter: newer browsers return a Promise from scrollIntoView, and an
   // effect that returns anything but a cleanup function crashes React.
+  const [flash, setFlash] = useState<string | null>(null);
+  const jumpedAt = useRef(0);
   useEffect(() => {
+    if (focus && focus.at !== jumpedAt.current) {
+      const el = document.getElementById(`msg-${focus.messageId}`);
+      if (el) {
+        jumpedAt.current = focus.at;
+        el.scrollIntoView({ block: "center" });
+        setFlash(focus.messageId);
+        const t = setTimeout(() => setFlash(null), 2000);
+        return () => clearTimeout(t);
+      }
+    }
+    // Stay put after jumping to an older message until a new one arrives.
+    if (focus && Date.now() - focus.at < 1500) return;
     bottom.current?.scrollIntoView({ block: "end" });
-  }, [messages.length, chat.id]);
+  }, [messages.length, chat.id, focus]);
 
   function send(e: FormEvent) {
     e.preventDefault();
@@ -271,7 +288,11 @@ export function ChatView({
           }
           const mine = m.senderId === me.id;
           return (
-            <div key={m.id} className={`bubble ${mine ? "mine" : ""} ${m.status ?? ""}`}>
+            <div
+              key={m.id}
+              id={`msg-${m.id}`}
+              className={`bubble ${mine ? "mine" : ""} ${m.status ?? ""} ${flash === m.id ? "flash" : ""}`}
+            >
               {!mine && chat.kind === "group" && <div className="sender">{names.get(m.senderId)}</div>}
               {m.replyTo && !m.deleted && (
                 <div className="quote">

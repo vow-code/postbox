@@ -18,6 +18,11 @@ const EnvSchema = z.object({
   APP_URL: z.url().default("http://localhost:5173"),
   /** A Postgres connection string. When unset, data lives in PGLITE_DIR instead. */
   DATABASE_URL: z.string().optional(),
+  /**
+   * Set to run several server instances: events and presence are shared
+   * through Redis. Unset, everything stays in this process.
+   */
+  REDIS_URL: z.string().optional(),
   /** Folder for the built-in PGlite database used when DATABASE_URL is unset. */
   PGLITE_DIR: z.string().default("./data/pglite"),
   /**

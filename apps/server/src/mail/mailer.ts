@@ -19,6 +19,8 @@ export interface Mailer {
  */
 export class ConsoleMailer implements Mailer {
   private outbox: OutboxEntry[] = [];
+  /** Called after each send; the cluster setup uses it to share the demo outbox between servers. */
+  onSent?: (entry: OutboxEntry) => void;
 
   constructor(
     private log: (line: string) => void = console.log,
@@ -27,9 +29,15 @@ export class ConsoleMailer implements Mailer {
 
   async send(message: MailMessage) {
     const entry: OutboxEntry = { to: message.to, subject: message.subject, text: message.text, sentAt: new Date().toISOString() };
+    this.remember(entry);
+    this.log(`[mail] to=${message.to} subject="${message.subject}"\n${message.text}`);
+    this.onSent?.(entry);
+  }
+
+  /** Adds an entry sent elsewhere (another server) to this outbox. */
+  remember(entry: OutboxEntry) {
     this.outbox.unshift(entry);
     this.outbox.length = Math.min(this.outbox.length, this.keep);
-    this.log(`[mail] to=${message.to} subject="${message.subject}"\n${message.text}`);
   }
 
   list(): OutboxEntry[] {

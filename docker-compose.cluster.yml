@@ -1,0 +1,48 @@
+# Two Postbox instances behind a load balancer, sharing Postgres and Redis.
+#   docker compose -f docker-compose.cluster.yml up --build
+#   open http://localhost:8080
+# Each request can land on either instance; messages, typing, presence and
+# sign-outs still reach everyone, through Redis pub/sub.
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: postbox
+      POSTGRES_PASSWORD: postbox
+      POSTGRES_DB: postbox
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postbox"]
+      interval: 2s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", ""]
+
+  app1: &app
+    build: .
+    environment: &env
+      NODE_ENV: production
+      DATABASE_URL: postgres://postbox:postbox@postgres:5432/postbox
+      REDIS_URL: redis://redis:6379
+      # Fixed so both instances accept each other's sessions. Change it for anything real.
+      JWT_SECRET: cluster-demo-secret-change-me
+      APP_URL: http://localhost:8080
+      # No mail provider here: sign-in codes show on screen.
+      DEMO_OUTBOX: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+
+  app2:
+    <<: *app
+
+  lb:
+    image: nginx:alpine
+    ports:
+      - "8080:80"
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on: [app1, app2]

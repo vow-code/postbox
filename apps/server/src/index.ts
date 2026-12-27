@@ -4,9 +4,14 @@ import { openDatabase } from "./db/index.js";
 import { PostgresStore } from "./store/postgres.js";
 
 const config = loadConfig();
-const database = await openDatabase({ databaseUrl: config.DATABASE_URL || undefined, pgliteDir: config.PGLITE_DIR });
+const database = await openDatabase({
+  databaseUrl: config.DATABASE_URL || undefined,
+  pgliteDir: config.PGLITE_DIR,
+  log: (msg) => console.warn(msg),
+});
 const { app, ctx } = await buildApp({ config, store: new PostgresStore(database.db) });
 app.log.info(`database: ${database.kind}`);
+app.log.info(`realtime: ${config.REDIS_URL ? "shared through Redis (several instances)" : "this process only"}`);
 app.log.info(
   `catch me up: ${ctx.catchUp ? (config.AI_PROVIDER === "fake" || !config.ANTHROPIC_API_KEY ? "fake summaries (no AI key set)" : `Claude (${config.AI_MODEL})`) : "off"}`,
 );

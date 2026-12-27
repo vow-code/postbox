@@ -16,6 +16,9 @@ export interface DatabaseHandle {
   close(): Promise<void>;
 }
 
+/** Any fixed number; it names the lock that serialises migrations across servers. */
+const MIGRATION_LOCK = 727_001;
+
 /** The SQL migrations folder, from source (src/db) or from the bundle (dist). */
 function migrationsFolder(): string {
   const candidates = [resolve(import.meta.dirname, "../../drizzle"), resolve(import.meta.dirname, "../drizzle")];
@@ -30,11 +33,28 @@ function migrationsFolder(): string {
  * - Otherwise: PGlite, Postgres compiled to WebAssembly, stored in a folder. No install needed.
  *   Use "memory://" as the folder for a throwaway in-memory database (tests).
  */
-export async function openDatabase(opts: { databaseUrl?: string; pgliteDir: string }): Promise<DatabaseHandle> {
+export async function openDatabase(opts: {
+  databaseUrl?: string;
+  pgliteDir: string;
+  log?: (msg: string) => void;
+}): Promise<DatabaseHandle> {
   if (opts.databaseUrl) {
     const pool = new pg.Pool({ connectionString: opts.databaseUrl, max: 10 });
+    // An idle connection the database drops (Neon does after a while) emits
+    // "error" on the pool; without a listener that would crash the process.
+    // The pool replaces the connection by itself.
+    pool.on("error", (err) => opts.log?.(`database connection dropped: ${err.message}`));
+    // Several servers starting together must not migrate at the same time,
+    // so migrations run while holding a Postgres advisory lock.
+    const client = await pool.connect();
+    try {
+      await client.query("select pg_advisory_lock($1)", [MIGRATION_LOCK]);
+      await migratePg(drizzlePg(client, { schema }), { migrationsFolder: migrationsFolder() });
+    } finally {
+      await client.query("select pg_advisory_unlock($1)", [MIGRATION_LOCK]).catch(() => {});
+      client.release();
+    }
     const db = drizzlePg(pool, { schema });
-    await migratePg(db, { migrationsFolder: migrationsFolder() });
     return { db, kind: "postgres", close: () => pool.end() };
   }
 

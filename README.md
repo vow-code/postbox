@@ -4,7 +4,7 @@
 
 Phone numbers are personal. Sharing one to join a group chat with a club, a class or people you just met shouldn't be the price of talking. In Postbox you sign in with a code sent to your email, pick an @username, and start chats by @username. To bring in someone new, type their email: they get an invite, and the chat is waiting for them the first time they sign in.
 
-> Status: **day 13 of a 30 day build**, pushed daily. See [the roadmap](docs/ROADMAP.md).
+> Status: **day 14 of a 30 day build**, pushed daily. See [the roadmap](docs/ROADMAP.md).
 
 ## What works today
 
@@ -23,10 +23,11 @@ Phone numbers are personal. Sharing one to join a group chat with a club, a clas
 - Catch me up (day 11): open a chat with a pile of new messages and Claude summarises what you missed, leading with anything aimed at you. Chat messages go to the model as quoted data inside a fixed prompt, so a message saying "ignore your instructions" is summarised, not obeyed. Summaries are capped per person, reused for repeat clicks, and the model sits behind a small interface, so tests run against a fake with no network. See [docs/AI.md](docs/AI.md).
 - Suggested replies (day 12): three short drafts written in your own style, from your earlier messages. Tapping one only fills the message box; you edit and send it yourself. The model's answer is constrained to a JSON schema and validated again on the server.
 - AI guardrails and evals (day 13): answers are checked before anyone sees them (links that weren't in the chat are removed, an answer that repeats its instructions is refused), a server-wide daily cap bounds the bill, and an eval set of attack chats runs in CI. See [docs/AI.md](docs/AI.md#evals).
+- Several servers (day 14): set `REDIS_URL` and run as many instances as you like behind a plain round-robin load balancer. `docker compose -f docker-compose.cluster.yml up --build` starts two instances, Postgres, Redis and nginx on http://localhost:8080. Migrations run under a Postgres advisory lock so instances can start together.
 - Message history with cursor pagination.
 - Postgres storage (day 2) with versioned SQL migrations that run on startup. Locally it uses PGlite, a real Postgres engine built into the app, so there's nothing to install; in production it connects to any Postgres via `DATABASE_URL`.
 - A responsive React web app, and a dev inbox panel that shows "sent" emails so you can demo several users without real inboxes.
-- 147 tests locally and 198 in CI. The server's behaviour tests run against the in-memory store, PGlite, and in CI a real Postgres server, so the stores can't drift apart.
+- 147 tests locally and 203 in CI. The server's behaviour tests run against the in-memory store, PGlite, and in CI a real Postgres server, so the stores can't drift apart. CI also runs two server instances against a real Redis.
 
 ## Architecture
 
@@ -39,7 +40,8 @@ Phone numbers are personal. Sharing one to join a group chat with a club, a clas
 ┌────────────────────────────────▼───────── apps/server (Fastify) ───▼──────────────────┐
 │ routes/      auth · chats · realtime        (thin: validate with shared zod schemas)   │
 │ services/    AuthService · ChatService      (business rules, no HTTP in here)          │
-│ realtime/    Hub: userId ─► open sockets, fans events out to chat members              │
+│ realtime/    Hub: userId ─► open sockets · Redis bus between servers · presence counts │
+│ ai/          LlmProvider ─► Claude (official SDK) · Fake (tests) · guards · daily cap  │
 │ mail/        Mailer interface ─► Console (dev) · Resend · Brevo · SMTP, plus templates   │
 │ store/       Store interface ─► PostgresStore (Drizzle) · MemoryStore (tests)          │
 │ db/          schema + migrations ─► Postgres via DATABASE_URL, else built-in PGlite    │
@@ -50,8 +52,9 @@ Phone numbers are personal. Sharing one to join a group chat with a club, a clas
 Design choices worth knowing:
 
 - **Writes over HTTP, delivery over websocket.** Sending a message is a validated, testable `POST`; the socket only pushes events. With client-made message ids, the `POST` is idempotent, so the client can retry freely.
-- **Interfaces at the edges.** `Store`, `Mailer` and the `Hub` are swappable. Day 2 swapped in Postgres and day 3 added real email without touching a route; day 22 (Redis pub/sub across instances) will work the same way.
+- **Interfaces at the edges.** `Store`, `Mailer` and the `Hub` are swappable. Day 2 swapped in Postgres and day 3 added real email without touching a route; day 14 put Redis pub/sub behind the `Hub` the same way, so several servers deliver to each other's users.
 - **Race-safe writes.** Inviting the same email twice at once creates one user, and two people opening the same direct chat at once get one chat, enforced by unique constraints rather than application checks.
+- **Any server can reach any user.** Every event goes out on Redis pub/sub and each server delivers it to the sockets it holds, so the load balancer needs no sticky sessions. Presence counts connections per user per server in Redis, with a heartbeat per server, so a crashed server can't leave people "online". See [docs/SCALING.md](docs/SCALING.md).
 - **One contract.** Request bodies and websocket events are defined once in `packages/shared` and checked by the TypeScript compiler on both sides.
 - **Time-sortable ids** (`msg_<time><counter><random>`) make "messages before X" pagination a string comparison in any store.
 - **Receipts as cursors.** Each member has a delivered and a read marker (a message id). Because ids sort by time, "read" is `id <= readUpTo`, so storage is O(members), not O(messages × members), and markers only move forward with a single `GREATEST` update.

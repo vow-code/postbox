@@ -28,7 +28,7 @@ The hard problem every messenger has to solve, and a strong interview story.
 
 ## Phase 4: Proof it scales (days 14 to 16)
 
-- [ ] **Day 14** Redis pub/sub behind the `Hub`, so several server instances deliver to each other's sockets. Docker Compose runs two instances behind a load balancer.
+- [x] **Day 14** Redis pub/sub behind the `Hub`, so several server instances deliver to each other's sockets. Docker Compose runs two instances behind a load balancer.
 - [ ] **Day 15** k6 load test: thousands of concurrent sockets and messages per second, with p95 latency. Results and graphs in the README.
 - [ ] **Day 16** Fix what the load test finds (batched queries for the chat list, indexes, connection pooling), then rerun and publish before/after numbers.
 

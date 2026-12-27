@@ -165,4 +165,22 @@ describe("Claude provider", () => {
     const empty = new ClaudeProvider("k", "m", "low", { fetch: fakeApi(message({ content: [] })).fetch, maxRetries: 0 });
     await expect(empty.complete({ system: "s", prompt: "p", maxTokens: 10 })).rejects.toBeInstanceOf(LlmUnavailable);
   });
+
+  it("asks for JSON when given a schema, and retries once after a schema failure", async () => {
+    const replies = [
+      message({ stop_reason: "schema_enforcement_failed", content: [] }),
+      message({ content: [{ type: "text", text: '{"replies":["Yes!"]}' }] }),
+    ];
+    const bodies: any[] = [];
+    const fetch = async (_url: string | URL | Request, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      return new Response(JSON.stringify(replies.shift()), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    const provider = new ClaudeProvider("k", "claude-opus-5-6", "low", { fetch, maxRetries: 0 });
+    const schema = { type: "object", properties: { replies: { type: "array", items: { type: "string" } } } };
+    const result = await provider.complete({ system: "s", prompt: "p", maxTokens: 100, jsonSchema: schema });
+    expect(result.text).toBe('{"replies":["Yes!"]}');
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0].output_config).toEqual({ effort: "low", format: { type: "json_schema", schema } });
+  });
 });

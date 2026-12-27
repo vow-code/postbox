@@ -96,3 +96,6 @@ button.danger { background: #b91c1c; }
 .catchup-banner button:not(.link) { padding: 0.2rem 0.7rem; }
 .catchup { margin: 0.6rem 0.8rem 0; padding: 0.6rem 0.8rem; border: 1px solid var(--border); border-left: 3px solid var(--brand); border-radius: 8px; background: var(--panel); }
 .catchup-text { white-space: pre-wrap; margin: 0.35rem 0; font-size: 0.92rem; line-height: 1.4; }
+.suggestions { display: flex; flex-wrap: wrap; gap: 0.4rem; padding: 0.4rem 0.8rem 0; align-items: center; }
+.chip { background: var(--panel); color: var(--brand); border: 1px solid var(--brand-soft); border-radius: 999px; padding: 0.25rem 0.75rem; font-size: 0.85rem; max-width: 100%; text-align: left; }
+.chip:hover { background: var(--brand-soft); }

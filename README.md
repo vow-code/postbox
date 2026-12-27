@@ -4,7 +4,7 @@
 
 Phone numbers are personal. Sharing one to join a group chat with a club, a class or people you just met shouldn't be the price of talking. In Postbox you sign in with a code sent to your email, pick an @username, and start chats by @username. To bring in someone new, type their email: they get an invite, and the chat is waiting for them the first time they sign in.
 
-> Status: **day 11 of a 30 day build**, pushed daily. See [the roadmap](docs/ROADMAP.md).
+> Status: **day 12 of a 30 day build**, pushed daily. See [the roadmap](docs/ROADMAP.md).
 
 ## What works today
 
@@ -21,6 +21,7 @@ Phone numbers are personal. Sharing one to join a group chat with a club, a clas
 - Offline catch-up (day 9): when the connection drops and comes back, the app fetches every message it missed since the newest one it saw, page by page, so nothing is lost. Unread counts show as badges and in the tab title.
 - Typing and presence (day 10): "typing…" in the chat and the chat list, and "online" or "last seen 5 min ago" for the other person. Presence waits a few seconds before saying someone left, so a page reload or a switch from Wi-Fi to mobile data doesn't flash "offline". Only people you share a chat with can see it.
 - Catch me up (day 11): open a chat with a pile of new messages and Claude summarises what you missed, leading with anything aimed at you. Chat messages go to the model as quoted data inside a fixed prompt, so a message saying "ignore your instructions" is summarised, not obeyed. Summaries are capped per person, reused for repeat clicks, and the model sits behind a small interface, so tests run against a fake with no network. See [docs/AI.md](docs/AI.md).
+- Suggested replies (day 12): three short drafts written in your own style, from your earlier messages. Tapping one only fills the message box; you edit and send it yourself. The model's answer is constrained to a JSON schema and validated again on the server.
 - Message history with cursor pagination.
 - Postgres storage (day 2) with versioned SQL migrations that run on startup. Locally it uses PGlite, a real Postgres engine built into the app, so there's nothing to install; in production it connects to any Postgres via `DATABASE_URL`.
 - A responsive React web app, and a dev inbox panel that shows "sent" emails so you can demo several users without real inboxes.
@@ -128,6 +129,7 @@ npm start           # runs the production build; the API also serves the web app
 | POST | `/api/chats/:id/receipts` | `{ deliveredUpTo?, readUpTo? }` moves your markers forward (never back); members get `receipt.updated`. |
 | GET | `/api/sync` | `?since=<messageId>&limit=200` messages in all your chats after `since`, oldest first, with `hasMore` for paging. |
 | POST | `/api/chats/:id/catch-up` | `{ since? }` an AI summary of the chat after `since` (or of the recent messages). 404 when no AI provider is set, 429 past 20 an hour. |
+| POST | `/api/chats/:id/suggest-replies` | Up to three drafts replying to the latest message from someone else. Never sends anything. |
 | GET | `/api/features` | Which optional features are on, e.g. `{ catchUp: "claude" }`. |
 | GET | `/api/presence` | Online / last seen for everyone you share a chat with. |
 | GET | `/ws` | Websocket, authenticated by the session cookie. Server events: `hello`, `chat.created`, `message.created`, `receipt.updated`, `user.updated`, `presence.updated`, `typing`. The client may send `{ type: "typing", chatId }`; anything else is ignored. |

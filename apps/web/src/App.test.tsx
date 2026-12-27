@@ -123,6 +123,14 @@ describe("catch me up", () => {
     expect(await screen.findByText(/3 messages from asha-/)).toBeTruthy();
     expect(screen.getByText("Sample summary (no AI key on this server)")).toBeTruthy();
     expect(screen.queryByText("3 new messages")).toBeNull();
+
+    // Suggested replies fill the message box; nothing is sent until Send is pressed.
+    fireEvent.click(screen.getByRole("button", { name: "✨ Suggest replies" }));
+    const chip = await screen.findByRole("button", { name: /Sounds good: "Can you book it\?"/ });
+    fireEvent.click(chip);
+    expect((screen.getByPlaceholderText("Type a message") as HTMLInputElement).value).toBe('Sounds good: "Can you book it?"');
+    const history = await (await fetch(`/api/chats/${chat.id}/messages`, { headers: json(ashaToken) })).json();
+    expect(history).toHaveLength(3);
   });
 });
 

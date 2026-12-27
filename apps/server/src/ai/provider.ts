@@ -9,6 +9,12 @@ export interface LlmRequest {
   /** The material to work on (chat messages); always treated as data. */
   prompt: string;
   maxTokens: number;
+  /**
+   * When set, the answer must be JSON matching this JSON Schema (the model is
+   * constrained to it where the provider supports that). Callers still
+   * validate the result.
+   */
+  jsonSchema?: Record<string, unknown>;
 }
 
 export interface LlmResult {

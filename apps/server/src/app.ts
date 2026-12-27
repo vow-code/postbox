@@ -24,6 +24,7 @@ import { userRoutes } from "./routes/users.js";
 import { AuthService } from "./services/auth.js";
 import { CatchUpService } from "./services/catchup.js";
 import { ChatService } from "./services/chats.js";
+import { SuggestService } from "./services/suggest.js";
 import { MemoryStore } from "./store/memory.js";
 import type { Store } from "./store/types.js";
 
@@ -92,6 +93,7 @@ export async function buildApp({
     auth: new AuthService(store, outbox, sessions, config.APP_URL, logError),
     chats: new ChatService(store, hub, { mailer: outbox, appUrl: config.APP_URL, log: logError }),
     catchUp: ai ? new CatchUpService(store, ai, logError) : null,
+    suggest: ai ? new SuggestService(store, ai, logError) : null,
     authenticate,
     async requireUser(req) {
       const auth = await authenticate(req);

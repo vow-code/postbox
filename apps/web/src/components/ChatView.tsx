@@ -1,4 +1,4 @@
-import type { CatchUpResponse, ChatDto, PresenceDto, UserDto } from "@postbox/shared";
+import type { CatchUpResponse, ChatDto, PresenceDto, SuggestRepliesResponse, UserDto } from "@postbox/shared";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { handleOf } from "../handle";
 import type { LocalMessage } from "../outbox";
@@ -27,8 +27,18 @@ export function ChatView({
   onRetry: (message: LocalMessage) => void;
   onTyping?: () => void;
   /** Present when the server has "Catch me up" switched on. */
-  catchUp?: { provider: string; unreadAtOpen: number; run: () => Promise<CatchUpResponse> };
+  catchUp?: {
+    provider: string;
+    unreadAtOpen: number;
+    run: () => Promise<CatchUpResponse>;
+    suggest: () => Promise<SuggestRepliesResponse>;
+  };
 }) {
+  // Suggested replies belong to one "latest message"; a new message clears them.
+  const [replies, setReplies] = useState<{ forId: string; state: "loading" | "done" | "error"; items: string[] } | null>(
+    null,
+  );
+  const inputRef = useRef<HTMLInputElement>(null);
   const [summary, setSummary] = useState<
     { state: "loading" } | { state: "done"; result: CatchUpResponse } | { state: "error"; message: string } | null
   >(null);
@@ -73,6 +83,28 @@ export function ChatView({
         ? "typing…"
         : other && describePresence(presence[other.id])
       : typingLabel(typingNames);
+
+  const latest = messages.filter((m) => !m.status).at(-1);
+  const canSuggest = !!catchUp && !!latest && latest.senderId !== me.id;
+  const shownReplies = replies && latest && replies.forId === latest.id ? replies : null;
+
+  async function suggestReplies() {
+    if (!catchUp || !latest) return;
+    const forId = latest.id;
+    setReplies({ forId, state: "loading", items: [] });
+    try {
+      const { suggestions } = await catchUp.suggest();
+      setReplies({ forId, state: "done", items: suggestions });
+    } catch {
+      setReplies({ forId, state: "error", items: [] });
+    }
+  }
+
+  /** A suggestion only fills the box: the person reads it, edits it, and sends it themselves. */
+  function pickSuggestion(text: string) {
+    edit(text);
+    inputRef.current?.focus();
+  }
 
   function edit(value: string) {
     setDraft(value);
@@ -185,8 +217,28 @@ export function ChatView({
         })}
         <div ref={bottom} />
       </div>
+      {canSuggest && (
+        <div className="suggestions">
+          {!shownReplies && (
+            <button type="button" className="chip" onClick={() => void suggestReplies()}>
+              ✨ Suggest replies
+            </button>
+          )}
+          {shownReplies?.state === "loading" && <span className="muted small">Thinking of replies…</span>}
+          {shownReplies?.state === "error" && <span className="error small">Couldn't suggest replies right now.</span>}
+          {shownReplies?.state === "done" && shownReplies.items.length === 0 && (
+            <span className="muted small">No suggestions for this one.</span>
+          )}
+          {shownReplies?.state === "done" &&
+            shownReplies.items.map((text) => (
+              <button type="button" key={text} className="chip" onClick={() => pickSuggestion(text)}>
+                {text}
+              </button>
+            ))}
+        </div>
+      )}
       <form className="composer" onSubmit={send}>
-        <input value={draft} onChange={(e) => edit(e.target.value)} placeholder="Type a message" maxLength={4000} />
+        <input ref={inputRef} value={draft} onChange={(e) => edit(e.target.value)} placeholder="Type a message" maxLength={4000} />
         <button disabled={!draft.trim()}>Send</button>
       </form>
     </section>

@@ -5,6 +5,7 @@ import {
   ListMessagesQuery,
   ReceiptBody,
   SendMessageBody,
+  type SuggestRepliesResponse,
   type SyncResponse,
   SyncQuery,
   parseRecipient,
@@ -61,5 +62,11 @@ export async function chatRoutes(app: FastifyInstance, ctx: AppContext) {
     if (!ctx.catchUp) throw new HttpError(404, "Catch me up isn't switched on for this server.");
     const { since } = parse(CatchUpBody, req.body ?? {});
     return ctx.catchUp.catchUp(req.user!, req.params.id, since);
+  });
+
+  /** Suggested replies: drafts for the composer. The server never sends them. */
+  app.post<{ Params: { id: string } }>("/api/chats/:id/suggest-replies", auth, async (req): Promise<SuggestRepliesResponse> => {
+    if (!ctx.suggest) throw new HttpError(404, "Suggested replies aren't switched on for this server.");
+    return ctx.suggest.suggest(req.user!, req.params.id);
   });
 }

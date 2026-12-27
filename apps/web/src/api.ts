@@ -10,6 +10,7 @@ import type {
   ReceiptDto,
   ServerEvent,
   SessionDto,
+  SuggestRepliesResponse,
   SyncResponse,
   UserDto,
 } from "@postbox/shared";
@@ -62,6 +63,7 @@ export const api = {
     call<ReceiptDto>("POST", `/api/chats/${chatId}/receipts`, upTo),
   presence: () => call<PresenceDto[]>("GET", "/api/presence"),
   features: () => call<FeaturesDto>("GET", "/api/features"),
+  suggestReplies: (chatId: string) => call<SuggestRepliesResponse>("POST", `/api/chats/${chatId}/suggest-replies`),
   catchUp: (chatId: string, since?: string) =>
     call<CatchUpResponse>("POST", `/api/chats/${chatId}/catch-up`, since ? { since } : {}),
   outbox: () => call<OutboxEntry[]>("GET", "/api/dev/outbox"),

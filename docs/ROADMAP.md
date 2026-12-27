@@ -23,7 +23,7 @@ The hard problem every messenger has to solve, and a strong interview story.
 ## Phase 3: AI catch-up assistant (days 11 to 13)
 
 - [x] **Day 11** LLM layer behind a small interface (Claude through the official SDK, plus a fake provider for tests and offline work). "Catch me up" summarises what you missed in a chat.
-- [ ] **Day 12** Suggested replies, drafted in the user's voice from recent messages; never sent without a click.
+- [x] **Day 12** Suggested replies, drafted in the user's voice from recent messages; never sent without a click.
 - [ ] **Day 13** Guardrails and evals: prompt-injection tests (messages that try to instruct the assistant), cost and rate limits, and a small evaluation set in CI.
 
 ## Phase 4: Proof it scales (days 14 to 16)

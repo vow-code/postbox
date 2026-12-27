@@ -1,7 +1,12 @@
-# Catch me up (AI summaries)
+# AI features: Catch me up and suggested replies
 
-Open a chat with three or more new messages and Postbox offers to summarise
-them. There's also a ✨ Catch me up button in every chat header.
+- **Catch me up.** Open a chat with three or more new messages and Postbox
+  offers to summarise them. There's also a ✨ Catch me up button in every chat
+  header.
+- **Suggested replies.** When someone else spoke last, ✨ Suggest replies
+  drafts three short answers in your own style (your earlier messages in the
+  chat are the examples). Tapping one fills the message box. Nothing is sent
+  until you press Send.
 
 ## Turning it on
 
@@ -35,8 +40,9 @@ under zero data retention use `claude-opus-5-5` instead.
 
 ## Cost controls
 
-- Each person gets at most 20 summaries an hour (429 after that).
-- At most the last 200 messages, and 30,000 characters, go to the model.
+- Each person gets at most 20 summaries and 60 sets of suggestions an hour (429 after that).
+- At most the last 200 messages and 30,000 characters go to the model for a
+  summary, and the last 30 messages and 8,000 characters for suggestions.
 - Asking again for the same messages reuses the last answer for 10 minutes.
 - With nothing new from anyone, no request is made at all.
 
@@ -47,6 +53,11 @@ prompt and a prompt in, text out. `ClaudeProvider` implements it with the
 official `@anthropic-ai/sdk`, with server-side fallbacks on (if a safety check
 declines, the API retries on a fallback model inside the same call).
 `FakeProvider` implements it with no network, which is what the tests use.
+
+Suggested replies pass a JSON Schema with the request, so Claude's answer is
+constrained to `{ "replies": [...] }` (structured outputs). The server still
+validates it with zod, strips list markers and quotes, drops repeats, and keeps
+three. If the API reports a schema failure, the provider retries once.
 
 ### Prompt injection
 

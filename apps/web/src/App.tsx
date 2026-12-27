@@ -368,6 +368,7 @@ function Messenger({
                       unreadAtOpen: opened?.chatId === active.id ? opened.unread : 0,
                       run: () =>
                         api.catchUp(active.id, (opened?.chatId === active.id ? opened.since : null) ?? undefined),
+                      suggest: () => api.suggestReplies(active.id),
                     }
                   : undefined
               }

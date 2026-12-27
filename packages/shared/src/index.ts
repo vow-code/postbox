@@ -172,6 +172,12 @@ export interface CatchUpResponse {
   provider: string;
 }
 
+/** Drafts the reader can tap to put in the composer. Nothing is ever sent for them. */
+export interface SuggestRepliesResponse {
+  suggestions: string[];
+  provider: string;
+}
+
 /** Which optional features this server has switched on. */
 export interface FeaturesDto {
   /** Provider name for "Catch me up", or null when it's off. */

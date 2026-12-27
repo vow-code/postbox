@@ -37,7 +37,7 @@ export class AuthService {
   // Per email: at most 5 codes per 15 minutes, so nobody's inbox gets flooded.
   private codeLimiter = new RateLimiter(5, 15 * 60 * 1000);
   // Per IP: caps how many addresses one client can send codes to, and how many guesses it can make.
-  private ipCodeLimiter = new RateLimiter(20, 15 * 60 * 1000);
+  private ipCodeLimiter: RateLimiter;
   private ipVerifyLimiter = new RateLimiter(50, 15 * 60 * 1000);
 
   constructor(
@@ -46,7 +46,10 @@ export class AuthService {
     private sessions: SessionService,
     private appUrl: string,
     private log: (msg: string, err?: unknown) => void = () => {},
-  ) {}
+    codesPerIp = 20,
+  ) {
+    this.ipCodeLimiter = new RateLimiter(codesPerIp, 15 * 60 * 1000);
+  }
 
   /**
    * Emails a 6 digit code. Always succeeds from the caller's view (unless rate

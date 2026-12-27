@@ -200,7 +200,7 @@ export async function buildApp({
     hub,
     presence,
     typing: new TypingRelay(store, hub),
-    auth: new AuthService(store, outbox, sessions, config.APP_URL, logError),
+    auth: new AuthService(store, outbox, sessions, config.APP_URL, logError, config.CODE_REQUESTS_PER_IP),
     chats: new ChatService(store, hub, { mailer: outbox, appUrl: config.APP_URL, log: logError, reportsTo: config.REPORTS_EMAIL }, files, push),
     push,
     files,

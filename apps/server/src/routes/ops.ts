@@ -1,3 +1,4 @@
+import { openApiDocument } from "../openapi.js";
 import type { FastifyInstance } from "fastify";
 import type { AppContext } from "../context.js";
 import type { Config } from "../config.js";
@@ -25,6 +26,7 @@ async function timed(check: () => Promise<unknown>, timeoutMs = 2000) {
  * - /metrics      Prometheus metrics, behind METRICS_TOKEN.
  */
 export async function opsRoutes(app: FastifyInstance, ctx: AppContext, config: Config, metrics: Metrics) {
+  app.get("/api/openapi.json", async () => openApiDocument(build));
   app.get("/api/ready", async (_req, reply) => {
     const db = await timed(() => ctx.store.ping());
     return reply.code(db.ok ? 200 : 503).send({ ok: db.ok, database: db });

@@ -5,6 +5,7 @@ COPY package.json package-lock.json ./
 COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
 COPY packages/shared/package.json packages/shared/
+COPY e2e/package.json e2e/
 RUN npm ci --include=dev
 COPY . .
 RUN npm run build && npm prune --omit=dev

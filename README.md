@@ -4,7 +4,7 @@
 
 Phone numbers are personal. Sharing one to join a group chat with a club, a class or people you just met shouldn't be the price of talking. In Postbox you sign in with a code sent to your email, pick an @username, and start chats by @username. To bring in someone new, type their email: they get an invite, and the chat is waiting for them the first time they sign in.
 
-> Status: **day 28 of a 30 day build**, pushed daily. See [the roadmap](docs/ROADMAP.md).
+> Status: **day 29 of a 30 day build**, pushed daily. See [the roadmap](docs/ROADMAP.md).
 
 <p align="center">
   <img src="docs/screenshots/chat-light.png" alt="A group chat in Postbox with replies, reactions and read ticks" width="760" />
@@ -48,7 +48,7 @@ Phone numbers are personal. Sharing one to join a group chat with a club, a clas
 - Message history with cursor pagination.
 - Postgres storage (day 2) with versioned SQL migrations that run on startup. Locally it uses PGlite, a real Postgres engine built into the app, so there's nothing to install; in production it connects to any Postgres via `DATABASE_URL`.
 - A responsive React web app, and a dev inbox panel that shows "sent" emails so you can demo several users without real inboxes.
-- 244 tests locally and 336 in CI. The server's behaviour tests run against the in-memory store, PGlite, and in CI a real Postgres server, so the stores can't drift apart. CI also runs two server instances against a real Redis.
+- 245 unit and API tests locally and 337 in CI, plus 10 browser tests (day 29). The server's behaviour tests run against the in-memory store, PGlite, and in CI a real Postgres server, so the stores can't drift apart. CI also runs two server instances against a real Redis. The browser tests drive real Chromium windows (two or three people at once) through sign-up, live chat with read ticks and typing, groups, replies and reactions, edit and delete, photos, search, blocking, the phone layout, the theme switch and the installable app, and run axe accessibility checks in light and dark: `npm run build && npm run test:e2e`.
 
 ## Architecture
 
@@ -136,55 +136,22 @@ npm start           # runs the production build; the API also serves the web app
 
 ## API
 
-| Method | Path | What it does |
-| --- | --- | --- |
-| POST | `/api/auth/request-code` | `{ email }` emails a 6 digit code. Always 204 (429 if rate limited). |
-| POST | `/api/auth/verify` | `{ email, code }` sets the session cookie and returns `{ user }`. |
-| POST | `/api/auth/sign-out` | Signs out this device. |
-| POST | `/api/auth/sign-out-everywhere` | Signs out every device and closes their sockets. |
-| GET | `/api/me` | The signed-in user. |
-| PATCH | `/api/me` | `{ displayName }` renames you; your contacts get a `user.updated` event. |
-| GET | `/api/me/sessions` | Devices you're signed in on. |
-| PUT | `/api/me/notifications` | `{ emailDigest: "off" \| "hourly" \| "daily" }` how often to email you about unread messages. |
-| POST | `/api/inbound/email` | From your email forwarder, with `x-postbox-inbound-secret`: `{ from, to, text, messageId? }` posts a reply into its chat. Only when `REPLY_DOMAIN` is set. |
-| GET, POST | `/api/digest/unsubscribe` | `?u=&s=` signed link from a digest email. GET shows a button; POST turns digests off. |
-| PUT | `/api/me/username` | `{ username }` claims your @username (409 if taken). |
-| GET | `/api/users/:username` | Looks someone up by @username. Never returns an email. |
-| GET | `/api/chats` | Your chats, most recent activity first. |
-| POST | `/api/chats` | `{ to: ["@ravi", "new@example.com"], name? }` One person makes a direct chat, more makes a group (needs a name). |
-| POST | `/api/chats/:id/members` | `{ to: [...] }` add people to a group (admins). |
-| DELETE | `/api/chats/:id/members/:userId` | Remove someone from a group (admins). |
-| PUT | `/api/chats/:id/members/:userId/role` | `{ role: "admin" \| "member" }` (admins; a group always keeps one admin). |
-| PATCH | `/api/chats/:id` | `{ name }` rename a group (admins). |
-| POST | `/api/chats/:id/leave` | Leave a group. |
-| GET | `/api/chats/:id/messages` | `?limit=50&before=<messageId>` oldest to newest. |
-| POST | `/api/chats/:id/messages` | `{ body, clientId?, replyToId?, attachmentIds? }` sends a message and pushes it to members. Repeating a `clientId` returns the original (200) instead of a duplicate; `replyToId` quotes a message from the same chat. |
-| PUT | `/api/me/privacy` | `{ whoCanMessage: "everyone" \| "contacts" }` who can start a chat with you or add you to a group. |
-| GET | `/api/blocks` | People you've blocked. |
-| PUT / DELETE | `/api/blocks/:userId` | Block or unblock someone. |
-| POST | `/api/reports` | `{ userId, chatId?, reason, note?, block? }` report someone (blocks them unless `block: false`). |
-| POST | `/api/chats/:id/attachments` | `{ name, contentType, size }` starts an upload; returns where to `PUT` the file. Send it with `attachmentIds` on a message. |
-| GET | `/api/push/key` | The server's public Web Push (VAPID) key. |
-| POST / DELETE | `/api/push/subscriptions` | Turn notifications on or off for one browser. |
-| GET | `/api/files/:id` | A photo or file, for people in its chat. |
-| GET | `/api/search?q=&chatId=&before=` | Search your messages, newest first, with highlighted snippets. |
-| PATCH | `/api/chats/:id/messages/:messageId` | `{ body }` edits your own message (within 15 minutes). |
-| DELETE | `/api/chats/:id/messages/:messageId` | Deletes your own message for everyone (within an hour). |
-| PUT | `/api/chats/:id/messages/:messageId/reaction` | `{ emoji }` sets your reaction (one emoji; replaces your earlier one). |
-| DELETE | `/api/chats/:id/messages/:messageId/reaction` | Removes your reaction. |
-| POST | `/api/chats/:id/receipts` | `{ deliveredUpTo?, readUpTo? }` moves your markers forward (never back); members get `receipt.updated`. |
-| GET | `/api/sync` | `?since=<messageId>&limit=200` messages in all your chats after `since`, oldest first, with `hasMore` for paging. |
-| POST | `/api/chats/:id/catch-up` | `{ since? }` an AI summary of the chat after `since` (or of the recent messages). 404 when no AI provider is set, 429 past 20 an hour. |
-| POST | `/api/chats/:id/suggest-replies` | Up to three drafts replying to the latest message from someone else. Never sends anything. |
-| GET | `/api/features` | Which optional features are on, e.g. `{ catchUp: "claude" }`. |
-| GET | `/api/presence` | Online / last seen for everyone you share a chat with. |
-| GET | `/ws` | Websocket, authenticated by the session cookie. Server events: `hello`, `chat.created`, `chat.updated`, `chat.removed`, `message.created`, `message.updated`, `reactions.updated`, `receipt.updated`, `user.updated`, `presence.updated`, `typing`. The client may send `{ type: "typing", chatId }`; anything else is ignored. |
-| GET | `/api/health` | Liveness check. |
-| GET | `/api/ready` | Readiness: also checks the database (503 when it's unreachable). |
-| GET | `/api/status`, `/status` | Status as JSON, and as a public page. |
-| GET | `/metrics` | Prometheus metrics. Needs `Authorization: Bearer $METRICS_TOKEN` when set; off in production without one. |
+The full reference is in [docs/API.md](docs/API.md): 48 routes in groups, generated from the same zod
+schemas the server validates requests with, and also served as an OpenAPI 3.1 document at
+`/api/openapi.json` ([docs/openapi.json](docs/openapi.json)). A test fails if a route is added
+without being documented, and CI fails if the generated files are out of date.
 
-Browsers authenticate with the `postbox_session` cookie. Other clients can send the same token as `Authorization: Bearer <token>`.
+Live events come over a websocket at `/ws`, authenticated by the session cookie. Server events:
+`hello`, `chat.created`, `chat.updated`, `chat.removed`, `message.created`, `message.updated`,
+`reactions.updated`, `receipt.updated`, `user.updated`, `presence.updated`, `typing`. The client may
+send `{ type: "typing", chatId }`; anything else is ignored.
+
+Operations: `/api/health` (liveness), `/api/ready` (also checks the database), `/api/status` and the
+public `/status` page, and Prometheus `/metrics` (needs `Authorization: Bearer $METRICS_TOKEN` when
+set; off in production without one).
+
+Browsers authenticate with the `postbox_session` cookie. Other clients can send the same token as
+`Authorization: Bearer <token>`.
 
 ## Configuration
 
@@ -202,9 +169,11 @@ A two minute live demo script is in [docs/DEMO.md](docs/DEMO.md).
 
 ```
 apps/server     Fastify API, websocket hub, services, stores, tests
-apps/web        React client
+apps/web        React client (installable PWA)
 packages/shared zod schemas and types shared by both
-docs/           roadmap, demo script, deploy guide
+e2e/            Playwright browser tests
+load/           k6 load test and results
+docs/           API reference, roadmap, demo script, deploy, scaling, security, AI
 ```
 
 ## License

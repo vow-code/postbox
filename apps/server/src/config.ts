@@ -34,6 +34,8 @@ const EnvSchema = z.object({
    */
   REPLY_DOMAIN: z.string().optional(),
   INBOUND_SECRET: z.string().min(16, "INBOUND_SECRET must be at least 16 characters").optional(),
+  /** Sign-in codes one IP address may request per 15 minutes (browser tests raise it; keep the default in production). */
+  CODE_REQUESTS_PER_IP: z.coerce.number().int().min(1).max(100_000).default(20),
   /** Optional: email a short notice here when someone reports a user. */
   REPORTS_EMAIL: z.email().optional(),
   /**

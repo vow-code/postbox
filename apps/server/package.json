@@ -11,7 +11,8 @@
     "test:watch": "vitest",
     "typecheck": "tsc -p tsconfig.json",
     "db:generate": "drizzle-kit generate",
-    "eval": "tsx src/evals/run.ts"
+    "eval": "tsx src/evals/run.ts",
+    "openapi": "tsx scripts/openapi.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",

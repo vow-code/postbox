@@ -4,7 +4,7 @@
 
 Phone numbers are personal. Sharing one to join a group chat with a club, a class or people you just met shouldn't be the price of talking. In Postbox you sign in with a code sent to your email, pick an @username, and start chats by @username. To bring in someone new, type their email: they get an invite, and the chat is waiting for them the first time they sign in.
 
-> Status: **day 14 of a 30 day build**, pushed daily. See [the roadmap](docs/ROADMAP.md).
+> Status: **day 15 of a 30 day build**, pushed daily. See [the roadmap](docs/ROADMAP.md).
 
 ## What works today
 
@@ -24,6 +24,7 @@ Phone numbers are personal. Sharing one to join a group chat with a club, a clas
 - Suggested replies (day 12): three short drafts written in your own style, from your earlier messages. Tapping one only fills the message box; you edit and send it yourself. The model's answer is constrained to a JSON schema and validated again on the server.
 - AI guardrails and evals (day 13): answers are checked before anyone sees them (links that weren't in the chat are removed, an answer that repeats its instructions is refused), a server-wide daily cap bounds the bill, and an eval set of attack chats runs in CI. See [docs/AI.md](docs/AI.md#evals).
 - Several servers (day 14): set `REDIS_URL` and run as many instances as you like behind a plain round-robin load balancer. `docker compose -f docker-compose.cluster.yml up --build` starts two instances, Postgres, Redis and nginx on http://localhost:8080. Migrations run under a Postgres advisory lock so instances can start together.
+- Load tested (day 15): with k6, 2,000 people chatting at once deliver every message with a p95 of 8 ms; 5,000 people at about 750 messages a second deliver in under half a second at p95, with no failures. The runs found two load balancer problems (now fixed) and showed Postgres is the next limit. Numbers and method in [load/README.md](load/README.md).
 - Message history with cursor pagination.
 - Postgres storage (day 2) with versioned SQL migrations that run on startup. Locally it uses PGlite, a real Postgres engine built into the app, so there's nothing to install; in production it connects to any Postgres via `DATABASE_URL`.
 - A responsive React web app, and a dev inbox panel that shows "sent" emails so you can demo several users without real inboxes.

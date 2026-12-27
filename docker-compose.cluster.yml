@@ -10,6 +10,9 @@ services:
       POSTGRES_USER: postbox
       POSTGRES_PASSWORD: postbox
       POSTGRES_DB: postbox
+    # Published on the host only so the load test can seed users (see load/README.md).
+    ports:
+      - "127.0.0.1:55432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postbox"]
       interval: 2s
@@ -41,8 +44,11 @@ services:
 
   lb:
     image: nginx:alpine
+    # Each websocket needs two open files on the load balancer.
+    ulimits:
+      nofile: 65535
     ports:
       - "8080:80"
     volumes:
-      - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./deploy/nginx.conf:/etc/nginx/nginx.conf:ro
     depends_on: [app1, app2]

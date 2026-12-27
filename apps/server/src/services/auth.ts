@@ -27,6 +27,7 @@ export function toUserDto(user: User, viewerId: string): UserDto {
   if (user.id === viewerId) {
     dto.email = user.email;
     dto.emailDigest = user.emailDigest;
+    dto.whoCanMessage = user.whoCanMessage;
   }
   else if (!user.username) dto.emailHint = maskEmail(user.email);
   return dto;

@@ -28,6 +28,12 @@ export class TypingRelay {
 
     const members = await this.store.listMemberIds(chatId);
     if (!members.includes(userId)) return false;
+    // Nobody sees typing across a block (only two-person chats can be blocked).
+    if (members.length === 2) {
+      const other = members.find((id) => id !== userId)!;
+      const b = await this.store.blocksBetween(userId, other);
+      if (b.aBlockedB || b.bBlockedA) return false;
+    }
     this.hub.sendTo(
       members.filter((id) => id !== userId),
       { type: "typing", chatId, userId },

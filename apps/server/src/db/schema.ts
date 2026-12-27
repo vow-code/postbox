@@ -1,4 +1,4 @@
-import { index, integer, pgTable, primaryKey, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 /**
  * Postgres schema. Ids are the app's own time-sortable strings (see ids.ts),
@@ -19,6 +19,8 @@ export const users = pgTable("users", {
   lastDigestAt: timestamp("last_digest_at", { withTimezone: true }),
   /** Newest message already included in a digest, so nothing is emailed twice. */
   digestedUpTo: text("digested_up_to"),
+  /** "everyone" or "contacts": who can start a chat with this person or add them to a group. */
+  whoCanMessage: text("who_can_message", { enum: ["everyone", "contacts"] }).notNull().default("everyone"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -133,4 +135,40 @@ export const messageReactions = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.messageId, t.userId] })],
+);
+
+/** A person (blocker) who doesn't want to hear from another (blocked). */
+export const blocks = pgTable(
+  "blocks",
+  {
+    blockerId: text("blocker_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    blockedId: text("blocked_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.blockerId, t.blockedId] }), index("blocks_blocked_idx").on(t.blockedId)],
+);
+
+/** Reports for whoever runs the server to review, with copies of the reported person's recent messages. */
+export const reports = pgTable(
+  "reports",
+  {
+    id: text("id").primaryKey(),
+    reporterId: text("reporter_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    reportedId: text("reported_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    chatId: text("chat_id"),
+    reason: text("reason", { enum: ["spam", "harassment", "impersonation", "other"] }).notNull(),
+    note: text("note"),
+    /** Up to 10 of the reported person's latest messages in that chat, copied when the report was made. */
+    evidence: jsonb("evidence").$type<{ id: string; body: string; createdAt: string }[]>().notNull().default([]),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("reports_reported_idx").on(t.reportedId)],
 );

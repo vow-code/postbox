@@ -1,5 +1,5 @@
 import { newId } from "../ids.js";
-import type { Chat, LoginCode, Message, Receipt, Session, Store, User } from "./types.js";
+import type { Chat, LoginCode, Message, Receipt, Report, Session, Store, User } from "./types.js";
 
 /** In-memory store for development and tests. Data is lost on restart. */
 const WORD = /[\p{L}\p{M}\p{N}]+/gu;
@@ -11,6 +11,8 @@ export class MemoryStore implements Store {
   private chats = new Map<string, Chat>();
   private members = new Map<string, Set<string>>(); // chatId -> userIds
   private admins = new Map<string, Set<string>>(); // chatId -> admin userIds
+  private blocks = new Map<string, Date>(); // "blocker:blocked" -> when
+  private reports: Report[] = [];
   private reactions = new Map<string, Map<string, string>>(); // messageId -> userId -> emoji
   private chatsByUser = new Map<string, Set<string>>(); // userId -> chatIds
   private messages = new Map<string, Message[]>(); // chatId -> messages, oldest first
@@ -42,6 +44,7 @@ export class MemoryStore implements Store {
       emailDigest: "hourly",
       lastDigestAt: null,
       digestedUpTo: null,
+      whoCanMessage: "everyone",
       createdAt: new Date(),
     };
     this.users.set(user.id, user);
@@ -71,6 +74,50 @@ export class MemoryStore implements Store {
   async setLastSeen(userId: string, at: Date) {
     const user = this.users.get(userId);
     if (user) user.lastSeenAt = at;
+  }
+
+  async setWhoCanMessage(userId: string, value: User["whoCanMessage"]) {
+    const user = this.users.get(userId);
+    if (!user) throw new Error(`No user ${userId}`);
+    user.whoCanMessage = value;
+    return user;
+  }
+
+  async setBlock(blockerId: string, blockedId: string, on: boolean) {
+    const key = `${blockerId}:${blockedId}`;
+    if (on) this.blocks.set(key, this.blocks.get(key) ?? new Date());
+    else this.blocks.delete(key);
+  }
+
+  async listBlocked(blockerId: string) {
+    return [...this.blocks]
+      .filter(([key]) => key.startsWith(`${blockerId}:`))
+      .sort((a, b) => b[1].getTime() - a[1].getTime())
+      .map(([key]) => this.users.get(key.split(":")[1]!))
+      .filter((u): u is User => Boolean(u));
+  }
+
+  async listMembersForSend(chatId: string) {
+    const ids = [...(this.members.get(chatId) ?? [])];
+    const direct = this.chats.get(chatId)?.kind === "direct";
+    const blockers = direct ? ids.filter((a) => ids.some((b) => b !== a && this.blocks.has(`${a}:${b}`))) : [];
+    return { ids, blockers };
+  }
+
+  async listBlockerIds(blockedId: string) {
+    return [...this.blocks.keys()].filter((key) => key.endsWith(`:${blockedId}`)).map((key) => key.split(":")[0]!);
+  }
+
+  async blocksBetween(a: string, b: string) {
+    return { aBlockedB: this.blocks.has(`${a}:${b}`), bBlockedA: this.blocks.has(`${b}:${a}`) };
+  }
+
+  async addReport(report: Report) {
+    this.reports.push(report);
+  }
+
+  async listReports(limit: number) {
+    return this.reports.slice(-limit).reverse();
   }
 
   async setEmailDigest(userId: string, value: User["emailDigest"]) {

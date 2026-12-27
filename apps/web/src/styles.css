@@ -131,3 +131,14 @@ button.reaction.mine { border-color: var(--brand); background: #e6f4f1; }
 .search-results mark { background: #fde68a; color: inherit; border-radius: 2px; }
 @keyframes flash { from { box-shadow: 0 0 0 3px #fbbf24; } to { box-shadow: 0 0 0 3px transparent; } }
 .bubble.flash { animation: flash 2s ease-out; }
+
+/* Block, report and privacy (day 25) */
+.blocked-note { justify-content: center; align-items: center; color: #555; }
+.blocked-list { list-style: none; padding: 0; }
+.dialog-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.35); display: flex; align-items: center; justify-content: center; z-index: 10; }
+.dialog { background: white; border-radius: 12px; padding: 1.25rem; width: min(420px, 92vw); display: flex; flex-direction: column; gap: 0.6rem; }
+.dialog form { display: flex; flex-direction: column; gap: 0.6rem; }
+.dialog fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.3rem; }
+.dialog textarea { width: 100%; box-sizing: border-box; border: 1px solid #ddd; border-radius: 8px; padding: 0.5rem; }
+.dialog label.row { justify-content: flex-start; gap: 0.5rem; }
+.dialog input[type="radio"], .dialog input[type="checkbox"] { width: auto; flex: none; margin: 0; }

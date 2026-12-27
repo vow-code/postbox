@@ -15,6 +15,18 @@ export interface User {
   emailDigest: "off" | "hourly" | "daily";
   lastDigestAt: Date | null;
   digestedUpTo: string | null;
+  whoCanMessage: "everyone" | "contacts";
+  createdAt: Date;
+}
+
+export interface Report {
+  id: string;
+  reporterId: string;
+  reportedId: string;
+  chatId: string | null;
+  reason: "spam" | "harassment" | "impersonation" | "other";
+  note: string | null;
+  evidence: { id: string; body: string; createdAt: string }[];
   createdAt: Date;
 }
 
@@ -85,6 +97,22 @@ export interface Store {
   setUsername(userId: string, username: string): Promise<User | null>;
   setLastSeen(userId: string, at: Date): Promise<void>;
   setEmailDigest(userId: string, value: User["emailDigest"]): Promise<User>;
+  setWhoCanMessage(userId: string, value: User["whoCanMessage"]): Promise<User>;
+  /** Blocks (on) or unblocks (off). Repeating either is harmless. */
+  setBlock(blockerId: string, blockedId: string, on: boolean): Promise<void>;
+  /** People this person has blocked, most recent first. */
+  listBlocked(blockerId: string): Promise<User[]>;
+  /**
+   * The members of a chat (for sending), plus, in a direct chat only, the
+   * members who have blocked the other one. One round trip.
+   */
+  listMembersForSend(chatId: string): Promise<{ ids: string[]; blockers: string[] }>;
+  /** Ids of the people who have blocked this person. */
+  listBlockerIds(blockedId: string): Promise<string[]>;
+  /** Whether either of two people has blocked the other. */
+  blocksBetween(a: string, b: string): Promise<{ aBlockedB: boolean; bBlockedA: boolean }>;
+  addReport(report: Report): Promise<void>;
+  listReports(limit: number): Promise<Report[]>;
 
   // email digests
   /** Joined users with digests on who haven't had a socket open since `awayBefore` (or ever). */

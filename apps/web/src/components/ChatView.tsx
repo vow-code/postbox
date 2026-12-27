@@ -10,6 +10,8 @@ import {
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { handleOf } from "../handle";
 import { GroupInfo } from "./GroupInfo";
+import { ReportDialog } from "./ReportDialog";
+import { api } from "../api";
 import type { LocalMessage } from "../outbox";
 import { TYPING_EVERY_MS, describePresence, typingLabel } from "../presence";
 
@@ -68,6 +70,7 @@ export function ChatView({
   >(null);
   const [bannerHidden, setBannerHidden] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
+  const [reporting, setReporting] = useState(false);
   async function runCatchUp() {
     if (!catchUp) return;
     setBannerHidden(true);
@@ -229,6 +232,23 @@ export function ChatView({
                 Group info
               </button>
             )}
+            {other && (
+              <>
+                <button
+                  className="link small"
+                  onClick={() => {
+                    if (chat.blockedByYou) void api.unblock(other.id);
+                    else if (window.confirm(`Block ${other.displayName}? They won't be able to message you or see when you're online.`))
+                      void api.block(other.id);
+                  }}
+                >
+                  {chat.blockedByYou ? "Unblock" : "Block"}
+                </button>
+                <button className="link small danger" onClick={() => setReporting(true)}>
+                  Report
+                </button>
+              </>
+            )}
           </span>
         </div>
         {status ? (
@@ -243,6 +263,7 @@ export function ChatView({
           <div className="muted small">Not joined yet: {invited.map(handleOf).join(", ")}</div>
         )}
       </header>
+      {reporting && other && <ReportDialog person={other} chatId={chat.id} onClose={() => setReporting(false)} />}
       {showInfo && chat.kind === "group" && (
         <GroupInfo chat={chat} me={me} onClose={() => setShowInfo(false)} onLeft={onLeft} />
       )}
@@ -453,10 +474,25 @@ export function ChatView({
           </button>
         </div>
       )}
-      <form className="composer" onSubmit={send}>
-        <input ref={inputRef} value={draft} onChange={(e) => edit(e.target.value)} placeholder="Type a message" maxLength={4000} />
-        <button disabled={!draft.trim()}>{editing ? "Save" : "Send"}</button>
-      </form>
+      {chat.canSend ? (
+        <form className="composer" onSubmit={send}>
+          <input ref={inputRef} value={draft} onChange={(e) => edit(e.target.value)} placeholder="Type a message" maxLength={4000} />
+          <button disabled={!draft.trim()}>{editing ? "Save" : "Send"}</button>
+        </form>
+      ) : (
+        <div className="composer blocked-note small">
+          {chat.blockedByYou && other ? (
+            <>
+              You blocked {other.displayName}.{" "}
+              <button className="link small" onClick={() => void api.unblock(other.id)}>
+                Unblock
+              </button>
+            </>
+          ) : (
+            "You can't send messages in this chat."
+          )}
+        </div>
+      )}
     </section>
   );
 }

@@ -5,7 +5,7 @@ import type { Mailer } from "../mail/mailer.js";
 import { inviteEmail } from "../mail/templates.js";
 import { newId } from "../ids.js";
 import type { Hub } from "../realtime/hub.js";
-import type { Chat, Message, Reaction, Store, User } from "../store/types.js";
+import type { Chat, Message, Reaction, Report, Store, User } from "../store/types.js";
 import { toUserDto } from "./auth.js";
 
 const QUOTE_CHARS = 160;
@@ -76,11 +76,22 @@ export function snippet(body: string, terms: string[], around = 60): { text: str
   return pieces;
 }
 
+/** In a direct chat where either person blocked the other, nobody can send. */
+function refuseIfBlocked(me: User, blockers: string[]) {
+  if (!blockers.length) return;
+  throw new HttpError(
+    403,
+    blockers.includes(me.id) ? "You blocked this person. Unblock them to send messages." : "You can't send messages in this chat.",
+  );
+}
+
 export type Recipient = { username: string } | { email: string };
 
 export interface InviteOptions {
   mailer: Mailer;
   appUrl: string;
+  /** Where to email a notice of each new report (no message content), if set. */
+  reportsTo?: string;
   log?: (msg: string, err?: unknown) => void;
 }
 
@@ -95,6 +106,7 @@ export class ChatService {
   private chatsByUser = new RateLimiter(30, 60 * 60 * 1000);
   private receiptsByUser = new RateLimiter(600, 60 * 1000);
   private searchesByUser = new RateLimiter(60, 60 * 1000);
+  private reportsByUser = new RateLimiter(10, 60 * 60 * 1000);
 
   constructor(
     private store: Store,
@@ -122,6 +134,7 @@ export class ChatService {
       const directKey = [...memberIds].sort().join(":");
       const existing = await this.store.findDirectChat(directKey);
       if (existing) return { chat: await this.toChatDto(existing, me.id), created: false };
+      await this.checkCanAdd(me, users);
       const chat = await this.store.createChat(
         { id: newId("cht"), kind: "direct", name: null, createdBy: me.id, createdAt: new Date(), directKey },
         memberIds,
@@ -131,6 +144,7 @@ export class ChatService {
     }
 
     if (!name) throw new HttpError(400, "Give the group a name.");
+    await this.checkCanAdd(me, users);
     const chat = await this.store.createChat(
       { id: newId("cht"), kind: "group", name, createdBy: me.id, createdAt: new Date(), directKey: null },
       memberIds,
@@ -200,7 +214,9 @@ export class ChatService {
   ): Promise<{ message: MessageDto; created: boolean }> {
     if (!this.sendsByUser.take(me.id)) throw new HttpError(429, "You're sending messages very fast. Wait a moment.");
     // The member list is needed for delivery anyway, so it doubles as the access check.
-    const members = await this.membersIncluding(chatId, me.id);
+    const { ids: members, blockers } = await this.store.listMembersForSend(chatId);
+    if (!members.includes(me.id)) throw new HttpError(404, "Chat not found.");
+    refuseIfBlocked(me, blockers);
     // A quote must point at a message in the same chat (one extra lookup, only when replying).
     const quoted = replyToId ? await this.store.findMessage(chatId, replyToId) : null;
     if (replyToId && (!quoted || quoted.deletedAt)) throw new HttpError(400, "The message you're replying to isn't in this chat.");
@@ -291,14 +307,95 @@ export class ChatService {
 
   /** Sets or clears your reaction on a message and tells the chat. */
   async react(me: User, chatId: string, messageId: string, emoji: string | null) {
-    const members = await this.membersIncluding(chatId, me.id);
+    const { ids: members, blockers } = await this.store.listMembersForSend(chatId);
+    if (!members.includes(me.id)) throw new HttpError(404, "Chat not found.");
     const message = await this.store.findMessage(chatId, messageId);
     if (!message || message.kind === "system" || message.deletedAt) throw new HttpError(404, "Message not found.");
+    refuseIfBlocked(me, blockers);
     if (!this.receiptsByUser.take(me.id)) throw new HttpError(429, "Too many updates. Wait a moment.");
     await this.store.setReaction(messageId, me.id, emoji);
     const { reactions } = toMessageDto(message, null, await this.store.listReactions([messageId]));
     this.hub.sendTo(members, { type: "reactions.updated", chatId, messageId, reactions });
     return reactions;
+  }
+
+  // ---- Blocking and who can message you (day 25) ----
+
+  /**
+   * New chats and group adds respect blocks and the "contacts only" setting.
+   * The error is the same for both, so it doesn't reveal that someone blocked you.
+   */
+  private async checkCanAdd(me: User, people: User[]) {
+    let contacts: Set<string> | null = null;
+    for (const person of people) {
+      const b = await this.store.blocksBetween(me.id, person.id);
+      if (b.aBlockedB) throw new HttpError(403, `You blocked ${person.displayName}. Unblock them first.`);
+      let allowed = !b.bBlockedA;
+      if (allowed && person.whoCanMessage === "contacts") {
+        contacts ??= new Set(await this.store.listContactIds(me.id));
+        allowed = contacts.has(person.id);
+      }
+      if (!allowed) {
+        throw new HttpError(403, `${person.username ? `@${person.username}` : person.displayName} only accepts new chats from people they already talk to.`);
+      }
+    }
+  }
+
+  /** Block or unblock someone. Your direct chat with them updates live for both of you. */
+  async setBlock(me: User, userId: string, on: boolean) {
+    if (userId === me.id) throw new HttpError(400, "You can't block yourself.");
+    const [target] = await this.store.findUsersByIds([userId]);
+    if (!target) throw new HttpError(404, "No such person.");
+    await this.store.setBlock(me.id, userId, on);
+    const direct = await this.store.findDirectChat([me.id, userId].sort().join(":"));
+    if (direct) {
+      for (const id of [me.id, userId]) this.hub.sendTo([id], { type: "chat.updated", chat: await this.toChatDto(direct, id) });
+    }
+  }
+
+  async listBlocked(me: User) {
+    return (await this.store.listBlocked(me.id)).map((u) => toUserDto(u, me.id));
+  }
+
+  /** Report someone. Copies their latest messages in that chat as evidence, and blocks them unless told not to. */
+  async report(me: User, body: { userId: string; chatId?: string; reason: Report["reason"]; note?: string; block: boolean }) {
+    if (!this.reportsByUser.take(me.id)) throw new HttpError(429, "Too many reports. Try again later.");
+    if (body.userId === me.id) throw new HttpError(400, "You can't report yourself.");
+    const [target] = await this.store.findUsersByIds([body.userId]);
+    if (!target) throw new HttpError(404, "No such person.");
+    let evidence: Report["evidence"] = [];
+    if (body.chatId) {
+      const members = await this.membersIncluding(body.chatId, me.id);
+      if (!members.includes(target.id)) throw new HttpError(400, "That person isn't in this chat.");
+      const recent = await this.store.listMessages(body.chatId, { limit: 100 });
+      evidence = recent
+        .filter((m) => m.senderId === target.id && m.kind === "user" && !m.deletedAt)
+        .slice(-10)
+        .map((m) => ({ id: m.id, body: m.body, createdAt: m.createdAt.toISOString() }));
+    }
+    const report: Report = {
+      id: newId("rpt"),
+      reporterId: me.id,
+      reportedId: target.id,
+      chatId: body.chatId ?? null,
+      reason: body.reason,
+      note: body.note || null,
+      evidence,
+      createdAt: new Date(),
+    };
+    await this.store.addReport(report);
+    if (body.block) await this.setBlock(me, target.id, true);
+    if (this.invites?.reportsTo) {
+      // A notice only: who and why. The copied messages stay in the database.
+      await this.invites.mailer
+        .send({
+          to: this.invites.reportsTo,
+          subject: `Postbox report: ${report.reason}`,
+          text: `Report ${report.id}\nReported user: ${target.id} (${target.username ? `@${target.username}` : "no username"})\nReason: ${report.reason}\nMessages copied: ${evidence.length}\n\nLook it up in the reports table.`,
+        })
+        .catch((err) => this.invites?.log?.("report email failed", err));
+    }
+    return report;
   }
 
   /** Searches the caller's chats, newest first, with the matching words marked in a snippet. */
@@ -400,6 +497,8 @@ export class ChatService {
   async addPeople(me: User, chatId: string, recipients: Recipient[]): Promise<ChatDto> {
     const { chat, roster } = await this.group(me, chatId, true);
     const users = await this.resolve(me, recipients);
+    const already = new Set(roster.map((m) => m.userId));
+    await this.checkCanAdd(me, users.filter((u) => !already.has(u.id)));
     const addedIds = new Set(await this.store.addMembers(chatId, users.map((u) => u.id)));
     const added = users.filter((u) => addedIds.has(u.id));
     if (!added.length) return this.toChatDto(chat, me.id);
@@ -480,7 +579,10 @@ export class ChatService {
     const receipts = await this.store.listReceipts(chat.id);
     const other = members.find((m) => m.id !== viewerId);
     const title = chat.kind === "group" ? (chat.name ?? "Group") : (other?.displayName ?? "Chat");
+    const block = chat.kind === "direct" && other ? await this.store.blocksBetween(viewerId, other.id) : null;
     return {
+      blockedByYou: block?.aBlockedB ?? false,
+      canSend: !(block?.aBlockedB || block?.bBlockedA),
       id: chat.id,
       kind: chat.kind,
       title,

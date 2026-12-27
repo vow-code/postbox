@@ -61,7 +61,9 @@ export class PresenceService {
 
   /** Presence of everyone who shares a chat with this user. */
   async forContactsOf(userId: string): Promise<PresenceDto[]> {
-    const ids = (await this.store.listContactIds(userId)).filter((id) => id !== userId);
+    // People who blocked you don't show you when they're online or last seen.
+    const [contacts, blockers] = await Promise.all([this.store.listContactIds(userId), this.store.listBlockerIds(userId)]);
+    const ids = contacts.filter((id) => id !== userId && !blockers.includes(id));
     const [users, counts] = await Promise.all([this.store.findUsersByIds(ids), this.registry.countMany(ids)]);
     return users.map((u) => {
       // During the grace period they still count as online.
@@ -78,7 +80,12 @@ export class PresenceService {
 
   private async broadcast(presence: PresenceDto) {
     try {
-      const contacts = (await this.store.listContactIds(presence.userId)).filter((id) => id !== presence.userId);
+      const [all, blocked] = await Promise.all([
+        this.store.listContactIds(presence.userId),
+        this.store.listBlocked(presence.userId),
+      ]);
+      const hidden = new Set(blocked.map((u) => u.id));
+      const contacts = all.filter((id) => id !== presence.userId && !hidden.has(id));
       this.hub.sendTo(contacts, { type: "presence.updated", presence });
     } catch (err) {
       this.log("could not broadcast presence", err);

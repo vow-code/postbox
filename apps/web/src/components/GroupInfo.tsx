@@ -1,6 +1,7 @@
 import type { ChatDto, UserDto } from "@postbox/shared";
 import { type FormEvent, useState } from "react";
 import { api } from "../api";
+import { ReportDialog } from "./ReportDialog";
 import { handleOf } from "../handle";
 
 /** Members, admin actions (add, remove, rename, make admin) and Leave, for a group. */
@@ -10,6 +11,7 @@ export function GroupInfo({ chat, me, onClose, onLeft }: { chat: ChatDto; me: Us
   const [people, setPeople] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [reporting, setReporting] = useState<UserDto | null>(null);
 
   async function run(action: () => Promise<unknown>) {
     setError(null);
@@ -49,6 +51,7 @@ export function GroupInfo({ chat, me, onClose, onLeft }: { chat: ChatDto; me: Us
           <button disabled={busy || !name.trim() || name.trim() === chat.title}>Rename</button>
         </form>
       )}
+      {reporting && <ReportDialog person={reporting} chatId={chat.id} onClose={() => setReporting(null)} />}
       <ul className="members">
         {chat.members.map((m) => (
           <li key={m.id} className="row spread">
@@ -57,8 +60,13 @@ export function GroupInfo({ chat, me, onClose, onLeft }: { chat: ChatDto; me: Us
               {chat.admins.includes(m.id) && <span className="badge">admin</span>}
               {m.id === me.id && <span className="muted small"> (you)</span>}
             </span>
-            {amAdmin && m.id !== me.id && (
+            {m.id !== me.id && (
               <span className="row">
+                <button className="link small" onClick={() => setReporting(m)}>
+                  Report
+                </button>
+                {amAdmin && (
+                  <>
                 <button
                   className="link small"
                   disabled={busy}
@@ -69,6 +77,8 @@ export function GroupInfo({ chat, me, onClose, onLeft }: { chat: ChatDto; me: Us
                 <button className="link small danger" disabled={busy} onClick={() => void run(() => api.removeMember(chat.id, m.id))}>
                   Remove
                 </button>
+                  </>
+                )}
               </span>
             )}
           </li>

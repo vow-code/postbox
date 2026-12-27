@@ -25,6 +25,7 @@ for each risk, what an attacker would try and what stops them.
 | Reading or posting in a chat you're not in | Every chat route checks membership in the same query that loads the members; websocket events go only to members. |
 | Abusing the realtime socket | Only typing signals are accepted from clients, validated, size-capped and throttled; a bad frame is ignored. At most 20 sockets per account per server. |
 | Spamming messages or profile changes | 120 messages a minute, 30 new chats an hour, 30 profile changes an hour, 600 receipt updates a minute per person. |
+| Unwanted contact and harassment | Anyone can block anyone: in their direct chat neither side can send or react, typing and online status stop, and the blocked person can't start a new chat with them or add them to a group. People can also allow new chats only from those they already talk to. The refusal reads the same for a block and for that setting, so it doesn't reveal a block. Reports copy the reported person's last 10 messages in that chat (which the reporter could already see) into a `reports` table, 10 reports an hour per person; an optional `REPORTS_EMAIL` gets a notice without the message text. |
 | Turning off someone else's email digests | Unsubscribe links are HMAC-signed per user; the link only shows a button, the change needs a POST. |
 | Posting by email as someone else | Reply addresses are HMAC-signed per person and chat; the sender must match the account and still be in the chat; the forwarder must know a shared secret. Email "From" can be forged, so the forwarder should reject mail failing SPF/DKIM/DMARC (docs/EMAIL.md). |
 | Prompt injection through chat messages | Messages go to the model as quoted data inside a fixed prompt; output with links not in the chat or echoing the instructions is blocked; suggestions are never sent automatically; an eval set of attack chats runs in CI (docs/AI.md). |
@@ -48,6 +49,9 @@ above (inline styles are allowed for the small server-rendered pages).
 - Dependency audit, Dec 27, 2026: no known vulnerabilities in production
   dependencies. Four moderate ones are in `esbuild` pulled in by `drizzle-kit`,
   a development tool that generates migrations and never runs in production.
+- Reports have no review screen yet: whoever runs the server reads the
+  `reports` table directly. Blocks don't hide a person's messages in groups
+  you share, which is how most messengers behave too.
 - Demo mode (`DEMO_OUTBOX=true`) shows sign-in codes on the sign-in page, so
   anyone can sign in as any email. It's for demos only; the server logs a
   warning at startup when it's on in production.

@@ -1,4 +1,4 @@
-import { NotificationSettingsBody, type SessionDto, SetUsernameBody, UpdateMeBody } from "@postbox/shared";
+import { NotificationSettingsBody, PrivacySettingsBody, type SessionDto, SetUsernameBody, UpdateMeBody } from "@postbox/shared";
 import type { FastifyInstance } from "fastify";
 import { RateLimiter } from "../auth/rate-limit.js";
 import { describeDevice } from "../auth/sessions.js";
@@ -38,6 +38,13 @@ export async function meRoutes(app: FastifyInstance, ctx: AppContext) {
   app.put("/api/me/notifications", auth, async (req) => {
     const { emailDigest } = parse(NotificationSettingsBody, req.body);
     const user = await ctx.store.setEmailDigest(req.user!.id, emailDigest);
+    return toUserDto(user, user.id);
+  });
+
+  /** Who can start a chat with you or add you to a group. */
+  app.put("/api/me/privacy", auth, async (req) => {
+    const { whoCanMessage } = parse(PrivacySettingsBody, req.body);
+    const user = await ctx.store.setWhoCanMessage(req.user!.id, whoCanMessage);
     return toUserDto(user, user.id);
   });
 

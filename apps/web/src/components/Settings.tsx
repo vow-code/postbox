@@ -21,9 +21,11 @@ export function Settings({
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [devices, setDevices] = useState<SessionDto[] | null>(null);
+  const [blocked, setBlocked] = useState<UserDto[] | null>(null);
 
   useEffect(() => {
     void api.sessions().then(setDevices).catch(() => setDevices([]));
+    void api.blocked().then(setBlocked).catch(() => setBlocked([]));
   }, []);
 
   async function save(e: FormEvent) {
@@ -108,6 +110,40 @@ export function Settings({
         <option value="off">Never</option>
       </select>
       <p className="muted small">Only when you've been away for 30 minutes, and never about messages you've read.</p>
+
+      <h3>Privacy</h3>
+      <label htmlFor="settings-who">Who can start a chat with you or add you to a group</label>
+      <select
+        id="settings-who"
+        value={me.whoCanMessage ?? "everyone"}
+        onChange={(e) => void api.setPrivacy(e.target.value as "everyone" | "contacts").then(onUpdated)}
+      >
+        <option value="everyone">Anyone with your @username or email</option>
+        <option value="contacts">Only people I already have a chat with</option>
+      </select>
+
+      <h4 className="small">Blocked</h4>
+      {blocked === null ? (
+        <p className="muted small">Loading…</p>
+      ) : blocked.length === 0 ? (
+        <p className="muted small">You haven't blocked anyone.</p>
+      ) : (
+        <ul className="blocked-list">
+          {blocked.map((u) => (
+            <li key={u.id} className="row spread">
+              <span>
+                {u.displayName} <span className="muted small">{u.username ? `@${u.username}` : u.emailHint}</span>
+              </span>
+              <button
+                className="link small"
+                onClick={() => void api.unblock(u.id).then(() => setBlocked((list) => (list ?? []).filter((x) => x.id !== u.id)))}
+              >
+                Unblock
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
 
       <h3>Signed in on</h3>
       {devices === null ? (

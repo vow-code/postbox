@@ -40,7 +40,7 @@ describe("database round trips on hot paths", () => {
     calls.length = 0;
     const res = await app.inject({ method: "POST", url: `/api/chats/${chat.id}/messages`, headers: bearer(asha.token), payload: { body: "hi" } });
     expect(res.statusCode).toBe(201);
-    expect(calls).toEqual(["findSessionWithUser", "listMemberIds", "addMessage"]);
+    expect(calls).toEqual(["findSessionWithUser", "listMembersForSend", "addMessage"]);
 
     calls.length = 0;
     await app.inject({ method: "POST", url: `/api/chats/${chat.id}/receipts`, headers: bearer(asha.token), payload: { readUpTo: res.json().id } });

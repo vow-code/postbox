@@ -176,7 +176,7 @@ export async function buildApp({
     presence,
     typing: new TypingRelay(store, hub),
     auth: new AuthService(store, outbox, sessions, config.APP_URL, logError),
-    chats: new ChatService(store, hub, { mailer: outbox, appUrl: config.APP_URL, log: logError }),
+    chats: new ChatService(store, hub, { mailer: outbox, appUrl: config.APP_URL, log: logError, reportsTo: config.REPORTS_EMAIL }),
     catchUp: ai ? new CatchUpService(store, ai, logError) : null,
     suggest: ai ? new SuggestService(store, ai, logError) : null,
     digest: new DigestService(store, registry, outbox, signer, {

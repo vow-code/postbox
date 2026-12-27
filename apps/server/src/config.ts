@@ -35,6 +35,8 @@ const EnvSchema = z.object({
   REPLY_DOMAIN: z.string().optional(),
   INBOUND_SECRET: z.string().min(16, "INBOUND_SECRET must be at least 16 characters").optional(),
   /** Bearer token for GET /metrics. Unset: /metrics is open outside production and off in production. */
+  /** Optional: email a short notice here when someone reports a user. */
+  REPORTS_EMAIL: z.email().optional(),
   METRICS_TOKEN: z.string().min(16, "METRICS_TOKEN must be at least 16 characters").optional(),
   /** Connections each server keeps to Postgres. Mind the database's own limit across all servers. */
   DB_POOL_SIZE: z.coerce.number().int().min(1).max(200).default(10),

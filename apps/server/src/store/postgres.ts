@@ -2,9 +2,9 @@ import { and, asc, count, desc, eq, getTableColumns, gt, inArray, isNotNull, isN
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import * as schema from "../db/schema.js";
 import { newId } from "../ids.js";
-import type { Chat, LoginCode, Message, Receipt, Session, Store, User } from "./types.js";
+import type { Chat, LoginCode, Message, Receipt, Report, Session, Store, User } from "./types.js";
 
-const { users, loginCodes, chats, chatMembers, messages, sessions, messageReactions } = schema;
+const { users, loginCodes, chats, chatMembers, messages, sessions, messageReactions, blocks, reports } = schema;
 
 /** Works with any Drizzle Postgres driver: node-postgres in production, PGlite locally and in tests. */
 export type Database = PgDatabase<PgQueryResultHKT, typeof schema>;
@@ -59,6 +59,64 @@ export class PostgresStore implements Store {
 
   async setLastSeen(userId: string, at: Date) {
     await this.db.update(users).set({ lastSeenAt: at }).where(eq(users.id, userId));
+  }
+
+  async setWhoCanMessage(userId: string, value: User["whoCanMessage"]) {
+    const [row] = await this.db.update(users).set({ whoCanMessage: value }).where(eq(users.id, userId)).returning();
+    if (!row) throw new Error(`No user ${userId}`);
+    return row;
+  }
+
+  async setBlock(blockerId: string, blockedId: string, on: boolean) {
+    if (on) await this.db.insert(blocks).values({ blockerId, blockedId }).onConflictDoNothing();
+    else await this.db.delete(blocks).where(and(eq(blocks.blockerId, blockerId), eq(blocks.blockedId, blockedId)));
+  }
+
+  async listBlocked(blockerId: string) {
+    const rows = await this.db
+      .select(getTableColumns(users))
+      .from(blocks)
+      .innerJoin(users, eq(users.id, blocks.blockedId))
+      .where(eq(blocks.blockerId, blockerId))
+      .orderBy(desc(blocks.createdAt));
+    return rows;
+  }
+
+  async listMembersForSend(chatId: string) {
+    // The block check only runs for direct chats; groups aren't affected by blocks.
+    const rows = await this.db
+      .select({
+        userId: chatMembers.userId,
+        blocks: sql<boolean>`case when ${chats.kind} = 'direct' then exists (
+          select 1 from ${blocks} b join ${chatMembers} o on o.chat_id = ${chatMembers.chatId} and o.user_id = b.blocked_id
+          where b.blocker_id = ${chatMembers.userId}) else false end`,
+      })
+      .from(chatMembers)
+      .innerJoin(chats, eq(chats.id, chatMembers.chatId))
+      .where(eq(chatMembers.chatId, chatId))
+      .orderBy(asc(chatMembers.joinedAt), asc(chatMembers.userId));
+    return { ids: rows.map((r) => r.userId), blockers: rows.filter((r) => r.blocks).map((r) => r.userId) };
+  }
+
+  async listBlockerIds(blockedId: string) {
+    const rows = await this.db.select({ id: blocks.blockerId }).from(blocks).where(eq(blocks.blockedId, blockedId));
+    return rows.map((r) => r.id);
+  }
+
+  async blocksBetween(a: string, b: string) {
+    const rows = await this.db
+      .select({ blockerId: blocks.blockerId })
+      .from(blocks)
+      .where(or(and(eq(blocks.blockerId, a), eq(blocks.blockedId, b)), and(eq(blocks.blockerId, b), eq(blocks.blockedId, a))));
+    return { aBlockedB: rows.some((r) => r.blockerId === a), bBlockedA: rows.some((r) => r.blockerId === b) };
+  }
+
+  async addReport(report: Report) {
+    await this.db.insert(reports).values(report);
+  }
+
+  async listReports(limit: number) {
+    return this.db.select().from(reports).orderBy(desc(reports.createdAt)).limit(limit);
   }
 
   async setEmailDigest(userId: string, value: User["emailDigest"]) {

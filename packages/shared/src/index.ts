@@ -61,6 +61,24 @@ export type UpdateMeBody = z.infer<typeof UpdateMeBody>;
 export const EmailDigest = z.enum(["off", "hourly", "daily"]);
 export type EmailDigest = z.infer<typeof EmailDigest>;
 export const NotificationSettingsBody = z.object({ emailDigest: EmailDigest });
+
+/** Who can start a new chat with you, or add you to a group: anyone, or only people you already share a chat with. */
+export const WhoCanMessage = z.enum(["everyone", "contacts"]);
+export type WhoCanMessage = z.infer<typeof WhoCanMessage>;
+export const PrivacySettingsBody = z.object({ whoCanMessage: WhoCanMessage });
+
+export const ReportReason = z.enum(["spam", "harassment", "impersonation", "other"]);
+export type ReportReason = z.infer<typeof ReportReason>;
+/** Report a person, optionally pointing at the chat it happened in. */
+export const ReportBody = z.object({
+  userId: z.string().min(1),
+  chatId: z.string().optional(),
+  reason: ReportReason,
+  note: z.string().trim().max(1000).optional(),
+  /** Also block them (the app's default). */
+  block: z.boolean().default(true),
+});
+export type ReportBody = z.infer<typeof ReportBody>;
 export type NotificationSettingsBody = z.infer<typeof NotificationSettingsBody>;
 
 export const CreateChatBody = z
@@ -180,6 +198,8 @@ export interface UserDto {
   joined: boolean;
   /** Your own email digest setting; only present on yourself. */
   emailDigest?: EmailDigest;
+  /** Your own privacy setting; only present on yourself. */
+  whoCanMessage?: WhoCanMessage;
 }
 
 export interface MessageDto {
@@ -281,6 +301,10 @@ export interface ChatDto {
   unreadCount: number;
   /** Group admins' ids. Admins can add and remove people, rename, and make others admins. */
   admins: string[];
+  /** Direct chats: you blocked the other person. */
+  blockedByYou: boolean;
+  /** False in a direct chat where either person has blocked the other. */
+  canSend: boolean;
 }
 
 /** Signing in sets an httpOnly session cookie; the body only carries the user. */

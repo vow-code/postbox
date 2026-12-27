@@ -38,6 +38,12 @@ export const api = {
   setNotifications: (emailDigest: "off" | "hourly" | "daily") =>
     call<UserDto>("PUT", "/api/me/notifications", { emailDigest }),
   sessions: () => call<SessionDto[]>("GET", "/api/me/sessions"),
+  setPrivacy: (whoCanMessage: "everyone" | "contacts") => call<UserDto>("PUT", "/api/me/privacy", { whoCanMessage }),
+  blocked: () => call<UserDto[]>("GET", "/api/blocks"),
+  block: (userId: string) => call<void>("PUT", `/api/blocks/${userId}`),
+  unblock: (userId: string) => call<void>("DELETE", `/api/blocks/${userId}`),
+  report: (body: { userId: string; chatId?: string; reason: string; note?: string; block: boolean }) =>
+    call<{ id: string; blocked: boolean }>("POST", "/api/reports", body),
   chats: () => call<ChatDto[]>("GET", "/api/chats"),
   /** `to` holds @usernames and/or emails. */
   createChat: (to: string[], name?: string) => call<ChatDto>("POST", "/api/chats", { to, name }),

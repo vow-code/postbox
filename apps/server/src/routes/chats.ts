@@ -28,7 +28,9 @@ export async function chatRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   app.post<{ Params: { id: string } }>("/api/chats/:id/messages", auth, async (req, reply) => {
-    const { body } = parse(SendMessageBody, req.body);
-    return reply.code(201).send(await ctx.chats.sendMessage(req.user!, req.params.id, body));
+    const { body, clientId } = parse(SendMessageBody, req.body);
+    const { message, created } = await ctx.chats.sendMessage(req.user!, req.params.id, body, clientId);
+    // 201 for a new message, 200 when a retry matched one that was already saved.
+    return reply.code(created ? 201 : 200).send(message);
   });
 }

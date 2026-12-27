@@ -28,6 +28,7 @@ export interface Message {
   chatId: string;
   senderId: string;
   body: string;
+  clientId: string | null;
   createdAt: Date;
 }
 
@@ -86,7 +87,11 @@ export interface Store {
   isMember(chatId: string, userId: string): Promise<boolean>;
 
   // messages
-  addMessage(message: Message): Promise<Message>;
+  /**
+   * Saves a message. If the sender already sent one with the same clientId,
+   * nothing is written and the original comes back with created: false.
+   */
+  addMessage(message: Message): Promise<{ message: Message; created: boolean }>;
   /** Newest first is NOT returned: result is oldest to newest, at most `limit`. */
   listMessages(chatId: string, opts: { before?: string; limit: number }): Promise<Message[]>;
   lastMessage(chatId: string): Promise<Message | null>;

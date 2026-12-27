@@ -1,13 +1,24 @@
-import type { ChatDto, MessageDto, UserDto } from "@postbox/shared";
+import type { ChatDto, UserDto } from "@postbox/shared";
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { api } from "../api";
 import { handleOf } from "../handle";
+import type { LocalMessage } from "../outbox";
 
 const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
-export function ChatView({ chat, me, messages }: { chat: ChatDto; me: UserDto; messages: MessageDto[] }) {
+export function ChatView({
+  chat,
+  me,
+  messages,
+  onSend,
+  onRetry,
+}: {
+  chat: ChatDto;
+  me: UserDto;
+  messages: LocalMessage[];
+  onSend: (body: string) => void;
+  onRetry: (message: LocalMessage) => void;
+}) {
   const [draft, setDraft] = useState("");
-  const [error, setError] = useState<string | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const names = new Map(chat.members.map((m) => [m.id, m.displayName]));
   const invited = chat.members.filter((m) => !m.joined);
@@ -18,18 +29,12 @@ export function ChatView({ chat, me, messages }: { chat: ChatDto; me: UserDto; m
     bottom.current?.scrollIntoView({ block: "end" });
   }, [messages.length, chat.id]);
 
-  async function send(e: FormEvent) {
+  function send(e: FormEvent) {
     e.preventDefault();
     const body = draft.trim();
     if (!body) return;
     setDraft("");
-    setError(null);
-    try {
-      await api.send(chat.id, body); // the message arrives back over the websocket
-    } catch (err) {
-      setDraft(body);
-      setError((err as Error).message);
-    }
+    onSend(body); // shows at once; delivery state appears on the bubble
   }
 
   return (
@@ -46,10 +51,19 @@ export function ChatView({ chat, me, messages }: { chat: ChatDto; me: UserDto; m
         {messages.map((m) => {
           const mine = m.senderId === me.id;
           return (
-            <div key={m.id} className={`bubble ${mine ? "mine" : ""}`}>
+            <div key={m.id} className={`bubble ${mine ? "mine" : ""} ${m.status ?? ""}`}>
               {!mine && chat.kind === "group" && <div className="sender">{names.get(m.senderId)}</div>}
               <div>{m.body}</div>
-              <div className="meta">{time(m.createdAt)}</div>
+              <div className="meta">
+                {time(m.createdAt)}
+                {mine && m.status === "pending" && <span title="Sending"> · sending…</span>}
+                {mine && !m.status && <span title="Sent"> ✓</span>}
+              </div>
+              {m.status === "failed" && (
+                <button className="retry" onClick={() => onRetry(m)}>
+                  Not sent. Tap to retry
+                </button>
+              )}
             </div>
           );
         })}
@@ -59,7 +73,6 @@ export function ChatView({ chat, me, messages }: { chat: ChatDto; me: UserDto; m
         <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Type a message" maxLength={4000} />
         <button disabled={!draft.trim()}>Send</button>
       </form>
-      {error && <p className="error">{error}</p>}
     </section>
   );
 }

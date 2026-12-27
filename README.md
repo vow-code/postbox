@@ -4,7 +4,7 @@
 
 Phone numbers are personal. Sharing one to join a group chat with a club, a class or people you just met shouldn't be the price of talking. In Postbox you sign in with a code sent to your email, pick an @username, and start chats by @username. To bring in someone new, type their email: they get an invite, and the chat is waiting for them the first time they sign in.
 
-> Status: **day 6 of a 30 day build**, pushed daily. See [the roadmap](docs/ROADMAP.md).
+> Status: **day 7 of a 30 day build**, pushed daily. See [the roadmap](docs/ROADMAP.md).
 
 ## What works today
 
@@ -16,10 +16,11 @@ Phone numbers are personal. Sharing one to join a group chat with a club, a clas
 - Editable display names that update live for everyone you chat with.
 - Real email (day 3) through Resend, Brevo or any SMTP server, with HTML and plain-text versions. Locally it prints emails instead, so you need no account to develop.
 - Real-time delivery over websockets to every open tab or device, with automatic reconnect.
+- No duplicate messages (day 7): each message carries a client-made id, so retries after a dropped connection are saved and delivered once. Messages appear instantly as "sending…", then show ✓, or offer "tap to retry" if they couldn't be sent.
 - Message history with cursor pagination.
 - Postgres storage (day 2) with versioned SQL migrations that run on startup. Locally it uses PGlite, a real Postgres engine built into the app, so there's nothing to install; in production it connects to any Postgres via `DATABASE_URL`.
 - A responsive React web app, and a dev inbox panel that shows "sent" emails so you can demo several users without real inboxes.
-- 72 tests locally and 94 in CI. The server's behaviour tests run against the in-memory store, PGlite, and in CI a real Postgres server, so the stores can't drift apart.
+- 85 tests locally and 112 in CI. The server's behaviour tests run against the in-memory store, PGlite, and in CI a real Postgres server, so the stores can't drift apart.
 
 ## Architecture
 
@@ -42,7 +43,7 @@ Phone numbers are personal. Sharing one to join a group chat with a club, a clas
 
 Design choices worth knowing:
 
-- **Writes over HTTP, delivery over websocket.** Sending a message is a validated, testable `POST`; the socket only pushes events. That keeps retries and idempotency simple later (day 13).
+- **Writes over HTTP, delivery over websocket.** Sending a message is a validated, testable `POST`; the socket only pushes events. With client-made message ids, the `POST` is idempotent, so the client can retry freely.
 - **Interfaces at the edges.** `Store`, `Mailer` and the `Hub` are swappable. Day 2 swapped in Postgres and day 3 added real email without touching a route; day 22 (Redis pub/sub across instances) will work the same way.
 - **Race-safe writes.** Inviting the same email twice at once creates one user, and two people opening the same direct chat at once get one chat, enforced by unique constraints rather than application checks.
 - **One contract.** Request bodies and websocket events are defined once in `packages/shared` and checked by the TypeScript compiler on both sides.
@@ -118,7 +119,7 @@ npm start           # runs the production build; the API also serves the web app
 | GET | `/api/chats` | Your chats, most recent activity first. |
 | POST | `/api/chats` | `{ to: ["@ravi", "new@example.com"], name? }` One person makes a direct chat, more makes a group (needs a name). |
 | GET | `/api/chats/:id/messages` | `?limit=50&before=<messageId>` oldest to newest. |
-| POST | `/api/chats/:id/messages` | `{ body }` sends a message and pushes it to members. |
+| POST | `/api/chats/:id/messages` | `{ body, clientId? }` sends a message and pushes it to members. Repeating a `clientId` returns the original (200) instead of a duplicate. |
 | GET | `/ws` | Websocket, authenticated by the session cookie. Events: `hello`, `chat.created`, `message.created`, `user.updated`. |
 | GET | `/api/health` | Liveness check. |
 

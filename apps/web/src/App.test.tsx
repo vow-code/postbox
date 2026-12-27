@@ -10,8 +10,16 @@ const BASE = "http://127.0.0.1:3517";
 const realFetch = globalThis.fetch;
 /** Plays the browser's part: holds the session cookie and sends it back. */
 let sessionCookie: string | null = null;
+/** How many upcoming message sends should fail as if the network dropped. */
+let dropSends = 0;
 beforeAll(() => {
   globalThis.fetch = async (input, init) => {
+    if (dropSends > 0 && init?.method === "POST" && String(input).endsWith("/messages")) {
+      dropSends--;
+      // The request reaches the server, but the reply is lost: the worst case for duplicates.
+      await realFetch(new URL(String(input), BASE), { ...init, headers: { ...Object.fromEntries(new Headers(init.headers)), cookie: `postbox_session=${sessionCookie}` } });
+      throw new TypeError("Failed to fetch");
+    }
     const headers = new Headers(init?.headers);
     if (sessionCookie && !headers.has("cookie")) headers.set("cookie", `postbox_session=${sessionCookie}`);
     const res = await realFetch(new URL(String(input), BASE), { ...init, headers });

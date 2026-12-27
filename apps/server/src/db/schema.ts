@@ -65,10 +65,15 @@ export const messages = pgTable(
       .notNull()
       .references(() => users.id),
     body: text("body").notNull(),
+    /** Client-made id that makes sends idempotent: one message per sender and clientId. */
+    clientId: text("client_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  // Serves "latest messages in a chat" and "messages before X" without a sort.
-  (t) => [index("messages_chat_id_id_idx").on(t.chatId, t.id)],
+  (t) => [
+    // Serves "latest messages in a chat" and "messages before X" without a sort.
+    index("messages_chat_id_id_idx").on(t.chatId, t.id),
+    uniqueIndex("messages_sender_client_id_unique").on(t.senderId, t.clientId),
+  ],
 );
 
 /**

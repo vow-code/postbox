@@ -179,8 +179,19 @@ export class PostgresStore implements Store {
   }
 
   async addMessage(message: Message) {
-    const [row] = await this.db.insert(messages).values(message).returning();
-    return row!;
+    const [row] = await this.db
+      .insert(messages)
+      .values(message)
+      .onConflictDoNothing({ target: [messages.senderId, messages.clientId] })
+      .returning();
+    if (row) return { message: row, created: true };
+    // Same sender and clientId already saved: this is a retry, return the original.
+    const [existing] = await this.db
+      .select()
+      .from(messages)
+      .where(and(eq(messages.senderId, message.senderId), eq(messages.clientId, message.clientId!)))
+      .limit(1);
+    return { message: existing!, created: false };
   }
 
   async listMessages(chatId: string, opts: { before?: string; limit: number }) {

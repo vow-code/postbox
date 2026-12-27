@@ -41,7 +41,8 @@ export const api = {
   createChat: (to: string[], name?: string) => call<ChatDto>("POST", "/api/chats", { to, name }),
   messages: (chatId: string, before?: string) =>
     call<MessageDto[]>("GET", `/api/chats/${chatId}/messages${before ? `?before=${before}` : ""}`),
-  send: (chatId: string, body: string) => call<MessageDto>("POST", `/api/chats/${chatId}/messages`, { body }),
+  send: (chatId: string, body: string, clientId: string) =>
+    call<MessageDto>("POST", `/api/chats/${chatId}/messages`, { body, clientId }),
   outbox: () => call<OutboxEntry[]>("GET", "/api/dev/outbox"),
 };
 

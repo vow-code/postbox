@@ -9,7 +9,14 @@ import type { Chat, Message, Store, User } from "../store/types.js";
 import { toUserDto } from "./auth.js";
 
 export function toMessageDto(m: Message): MessageDto {
-  return { id: m.id, chatId: m.chatId, senderId: m.senderId, body: m.body, createdAt: m.createdAt.toISOString() };
+  return {
+    id: m.id,
+    chatId: m.chatId,
+    senderId: m.senderId,
+    body: m.body,
+    createdAt: m.createdAt.toISOString(),
+    clientId: m.clientId,
+  };
 }
 
 export interface InviteOptions {
@@ -110,18 +117,29 @@ export class ChatService {
     return messages.map(toMessageDto);
   }
 
-  async sendMessage(me: User, chatId: string, body: string): Promise<MessageDto> {
+  /**
+   * Saves and delivers a message. With a clientId the send is idempotent: a retry
+   * returns the saved message without saving or delivering it a second time.
+   */
+  async sendMessage(
+    me: User,
+    chatId: string,
+    body: string,
+    clientId?: string,
+  ): Promise<{ message: MessageDto; created: boolean }> {
     await this.requireMember(chatId, me.id);
-    const message = await this.store.addMessage({
+    const { message, created } = await this.store.addMessage({
       id: newId("msg"),
       chatId,
       senderId: me.id,
       body,
+      clientId: clientId ?? null,
       createdAt: new Date(),
     });
+    if (message.chatId !== chatId) throw new HttpError(409, "That message id was already used in another chat.");
     const dto = toMessageDto(message);
-    this.hub.sendTo(await this.store.listMemberIds(chatId), { type: "message.created", message: dto });
-    return dto;
+    if (created) this.hub.sendTo(await this.store.listMemberIds(chatId), { type: "message.created", message: dto });
+    return { message: dto, created };
   }
 
   private async requireMember(chatId: string, userId: string) {

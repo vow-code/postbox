@@ -15,7 +15,7 @@ One milestone a day, each ending in a commit that builds and passes tests. The p
 
 The hard problem every messenger has to solve, and a strong interview story.
 
-- [ ] **Day 7** Client message ids and idempotent sends, so a retry never creates a duplicate. Optimistic UI with pending and failed states.
+- [x] **Day 7** Client message ids and idempotent sends (a unique index on sender and client id), so a retry never creates a duplicate or a second delivery. Optimistic UI with sending, sent and failed states, automatic retries with backoff, and tap to retry.
 - [ ] **Day 8** Delivery and read receipts (sent, delivered, read), stored per member.
 - [ ] **Day 9** Offline catch-up: on reconnect the client asks for everything since its last seen message, so nothing is lost while offline. Unread counts per chat.
 - [ ] **Day 10** Typing indicators and presence (online, last seen), plus tests that simulate flaky connections.

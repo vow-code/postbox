@@ -1,6 +1,7 @@
-import type { AuthResponse, ChatDto, MessageDto, ServerEvent, UserDto } from "@postbox/shared";
-import { useCallback, useEffect, useState } from "react";
+import type { AuthResponse, ChatDto, ServerEvent, UserDto } from "@postbox/shared";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, connectRealtime } from "./api";
+import { type LocalMessage, mergeHistory, newClientId, pendingMessage, reconcile, setStatus, withRetry } from "./outbox";
 import { ChatView } from "./components/ChatView";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { NewChat } from "./components/NewChat";
@@ -45,7 +46,8 @@ function Messenger({
 }) {
   const [chats, setChats] = useState<ChatDto[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [messages, setMessages] = useState<Record<string, MessageDto[]>>({});
+  const [messages, setMessages] = useState<Record<string, LocalMessage[]>>({});
+  const loaded = useRef(new Set<string>());
   const [composing, setComposing] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [online, setOnline] = useState(false);
@@ -80,8 +82,8 @@ function Messenger({
         const m = e.message;
         setMessages((all) => {
           const list = all[m.chatId];
-          if (!list || list.some((x) => x.id === m.id)) return all;
-          return { ...all, [m.chatId]: [...list, m] };
+          if (!list) return all; // not opened yet; history loads when it is
+          return { ...all, [m.chatId]: reconcile(list, m) };
         });
         setChats((list) => {
           const chat = list.find((c) => c.id === m.chatId);
@@ -98,9 +100,36 @@ function Messenger({
 
   // Load history when a chat is opened for the first time.
   useEffect(() => {
-    if (!activeId || messages[activeId]) return;
-    void api.messages(activeId).then((list) => setMessages((all) => ({ ...all, [activeId]: list })));
-  }, [activeId, messages]);
+    if (!activeId || loaded.current.has(activeId)) return;
+    loaded.current.add(activeId);
+    void api.messages(activeId).then((history) =>
+      // Keep anything sent while history was loading.
+      setMessages((all) => ({ ...all, [activeId]: mergeHistory(history, all[activeId] ?? []) })),
+    );
+  }, [activeId]);
+
+  /**
+   * Shows the message at once, then sends it with retries. The clientId makes
+   * retries safe: the server saves it once however many attempts get through.
+   */
+  const sendMessage = useCallback(
+    async (chatId: string, body: string, clientId = newClientId()) => {
+      const update = (fn: (list: LocalMessage[]) => LocalMessage[]) =>
+        setMessages((all) => ({ ...all, [chatId]: fn(all[chatId] ?? []) }));
+      update((list) =>
+        list.some((m) => m.clientId === clientId)
+          ? setStatus(list, clientId, "pending")
+          : [...list, pendingMessage(chatId, me.id, body, clientId)],
+      );
+      try {
+        const saved = await withRetry(() => api.send(chatId, body, clientId));
+        update((list) => reconcile(list, saved));
+      } catch {
+        update((list) => setStatus(list, clientId, "failed"));
+      }
+    },
+    [me.id],
+  );
 
   const active = chats.find((c) => c.id === activeId) ?? null;
 
@@ -156,7 +185,13 @@ function Messenger({
           />
         ) : active ? (
           <ErrorBoundary title="This chat couldn't be shown" resetKey={active.id}>
-            <ChatView chat={active} me={me} messages={messages[active.id] ?? []} />
+            <ChatView
+              chat={active}
+              me={me}
+              messages={messages[active.id] ?? []}
+              onSend={(body) => void sendMessage(active.id, body)}
+              onRetry={(m) => void sendMessage(active.id, m.body, m.clientId!)}
+            />
           </ErrorBoundary>
         ) : (
           <div className="center muted">Pick a chat or start a new one.</div>

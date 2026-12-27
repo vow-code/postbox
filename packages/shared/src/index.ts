@@ -71,6 +71,12 @@ export type CreateChatBody = z.infer<typeof CreateChatBody>;
 
 export const SendMessageBody = z.object({
   body: z.string().trim().min(1, "Message is empty").max(4000),
+  /**
+   * A random id the client makes for each message before sending. Sending the
+   * same clientId again (a retry after a timeout) returns the original message
+   * instead of creating a duplicate.
+   */
+  clientId: z.string().uuid().optional(),
 });
 export type SendMessageBody = z.infer<typeof SendMessageBody>;
 
@@ -102,6 +108,8 @@ export interface MessageDto {
   senderId: string;
   body: string;
   createdAt: string;
+  /** The sender's own id for this message, used to match a pending message with the saved one. */
+  clientId: string | null;
 }
 
 export interface ChatDto {

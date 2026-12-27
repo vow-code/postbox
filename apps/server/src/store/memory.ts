@@ -11,6 +11,7 @@ export class MemoryStore implements Store {
   private chatsByUser = new Map<string, Set<string>>(); // userId -> chatIds
   private messages = new Map<string, Message[]>(); // chatId -> messages, oldest first
   private sessions = new Map<string, Session>();
+  private byClientId = new Map<string, Message>(); // "senderId:clientId" -> message
 
   async findUserByEmail(email: string) {
     const id = this.usersByEmail.get(email);
@@ -159,8 +160,14 @@ export class MemoryStore implements Store {
   async addMessage(message: Message) {
     const list = this.messages.get(message.chatId);
     if (!list) throw new Error(`No chat ${message.chatId}`);
+    if (message.clientId) {
+      const key = `${message.senderId}:${message.clientId}`;
+      const existing = this.byClientId.get(key);
+      if (existing) return { message: existing, created: false };
+      this.byClientId.set(key, message);
+    }
     list.push(message);
-    return message;
+    return { message, created: true };
   }
 
   async listMessages(chatId: string, opts: { before?: string; limit: number }) {

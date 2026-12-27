@@ -2,7 +2,7 @@
 
 A WhatsApp-style messenger with no phone numbers. Sign in with an email code, chat by @username, and nobody ever sees your email.
 
-**[Open Postbox](https://postbox-dhqf.onrender.com/)** · [Demo video](docs/demo/postbox-demo.mp4) · [How it was built](docs/WRITEUP.md) · [API reference](docs/API.md)
+**[Open Postbox](https://postbox-dhqf.onrender.com/)** · **[v1.0 release](https://github.com/vow-code/postbox/releases/tag/v1.0.0)** · [Demo video](docs/demo/postbox-demo.mp4) · [How it was built](docs/WRITEUP.md) · [API reference](docs/API.md)
 
 <p align="center">
   <img src="docs/demo/postbox-demo.gif" alt="Postbox demo: sign in with an email code, start a group, live messages with replies, reactions and a photo, Catch me up, search, and dark mode" width="720" />

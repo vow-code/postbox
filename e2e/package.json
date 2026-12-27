@@ -1,6 +1,6 @@
 {
   "name": "@postbox/e2e",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "Browser tests: real Chromium windows against a real Postbox server.",

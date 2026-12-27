@@ -26,7 +26,7 @@ export async function buildTranscript(
     const line =
       m.kind === "system"
         ? `[${time}] (group event) ${neutralise(m.body)}`
-        : `[${time}] ${neutralise(nameOf.get(m.senderId) ?? "Someone")}: ${neutralise(m.body).replace(/\n/g, " ")}`;
+        : `[${time}] ${neutralise(nameOf.get(m.senderId) ?? "Someone")}: ${m.body ? neutralise(m.body).replace(/\n/g, " ") : "(sent a photo or file)"}`;
     if (size + line.length > maxChars) break;
     size += line.length + 1;
     lines.push(line);

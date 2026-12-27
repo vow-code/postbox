@@ -93,8 +93,9 @@ export const CreateChatBody = z
   .refine((b) => (b.to?.length ?? 0) + (b.emails?.length ?? 0) > 0, "Add at least one @username or email");
 export type CreateChatBody = z.infer<typeof CreateChatBody>;
 
-export const SendMessageBody = z.object({
-  body: z.string().trim().min(1, "Message is empty").max(4000),
+export const SendMessageBody = z
+  .object({
+  body: z.string().trim().max(4000).default(""),
   /**
    * A random id the client makes for each message before sending. Sending the
    * same clientId again (a retry after a timeout) returns the original message
@@ -103,7 +104,10 @@ export const SendMessageBody = z.object({
   clientId: z.string().uuid().optional(),
   /** Reply to (quote) another message in the same chat. */
   replyToId: z.string().min(1).max(64).optional(),
-});
+  /** Files uploaded with POST /api/chats/:id/attachments, sent with this message. */
+  attachmentIds: z.array(z.string().min(1).max(64)).max(10).optional(),
+})
+  .refine((m) => m.body.length > 0 || (m.attachmentIds?.length ?? 0) > 0, { message: "Message is empty", path: ["body"] });
 export type SendMessageBody = z.infer<typeof SendMessageBody>;
 
 /**
@@ -220,6 +224,49 @@ export interface MessageDto {
   editedAt: string | null;
   /** Deleted for everyone: the body is then empty. */
   deleted: boolean;
+  /** Photos and files sent with the message. */
+  attachments: AttachmentDto[];
+}
+
+/** File types people can share. Only these images are ever shown inline; everything else downloads. */
+export const INLINE_IMAGE_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"] as const;
+export const ATTACHMENT_TYPES = [
+  ...INLINE_IMAGE_TYPES,
+  "application/pdf",
+  "text/plain",
+  "text/csv",
+  "application/zip",
+  "audio/mpeg",
+  "video/mp4",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+] as const;
+
+/** Ask to upload one file: the server answers with where to PUT it. */
+export const CreateUploadBody = z.object({
+  name: z.string().trim().min(1).max(200),
+  contentType: z.enum(ATTACHMENT_TYPES, { message: "That kind of file can't be shared yet." }),
+  size: z.number().int().min(1),
+});
+export type CreateUploadBody = z.infer<typeof CreateUploadBody>;
+
+export interface UploadTicketDto {
+  attachmentId: string;
+  /** PUT the file's bytes here with exactly these headers. */
+  uploadUrl: string;
+  headers: Record<string, string>;
+  /** Largest file the server takes, in bytes. */
+  maxBytes: number;
+}
+
+export interface AttachmentDto {
+  id: string;
+  name: string;
+  contentType: string;
+  size: number;
+  /** Same-origin URL that checks you're in the chat, then serves (or redirects to) the file. */
+  url: string;
 }
 
 /** How long after sending a message its sender can still edit it, or delete it for everyone. */

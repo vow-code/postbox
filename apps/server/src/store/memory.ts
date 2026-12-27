@@ -1,5 +1,5 @@
 import { newId } from "../ids.js";
-import type { Chat, LoginCode, Message, Receipt, Report, Session, Store, User } from "./types.js";
+import type { Attachment, Chat, LoginCode, Message, Receipt, Report, Session, Store, User } from "./types.js";
 
 /** In-memory store for development and tests. Data is lost on restart. */
 const WORD = /[\p{L}\p{M}\p{N}]+/gu;
@@ -11,6 +11,8 @@ export class MemoryStore implements Store {
   private chats = new Map<string, Chat>();
   private members = new Map<string, Set<string>>(); // chatId -> userIds
   private admins = new Map<string, Set<string>>(); // chatId -> admin userIds
+  private attachments = new Map<string, Attachment>();
+  private blobs = new Map<string, Uint8Array>();
   private blocks = new Map<string, Date>(); // "blocker:blocked" -> when
   private reports: Report[] = [];
   private reactions = new Map<string, Map<string, string>>(); // messageId -> userId -> emoji
@@ -102,6 +104,57 @@ export class MemoryStore implements Store {
     const direct = this.chats.get(chatId)?.kind === "direct";
     const blockers = direct ? ids.filter((a) => ids.some((b) => b !== a && this.blocks.has(`${a}:${b}`))) : [];
     return { ids, blockers };
+  }
+
+  async createAttachment(a: Attachment) {
+    this.attachments.set(a.id, { ...a });
+  }
+
+  async findAttachment(id: string) {
+    const a = this.attachments.get(id);
+    return a ? { ...a } : null;
+  }
+
+  async markUploaded(id: string, at: Date) {
+    const a = this.attachments.get(id);
+    if (a) a.uploadedAt = at;
+  }
+
+  async attachToMessage(ids: string[], messageId: string, uploaderId: string, chatId: string) {
+    let n = 0;
+    for (const id of ids) {
+      const a = this.attachments.get(id);
+      if (a && a.uploaderId === uploaderId && a.chatId === chatId && a.uploadedAt && !a.messageId) {
+        a.messageId = messageId;
+        n++;
+      }
+    }
+    return n;
+  }
+
+  async listAttachments(messageIds: string[]) {
+    const wanted = new Set(messageIds);
+    return [...this.attachments.values()]
+      .filter((a) => a.messageId && wanted.has(a.messageId))
+      .sort((a, b) => (a.id < b.id ? -1 : 1))
+      .map((a) => ({ ...a }));
+  }
+
+  async deleteAttachmentsOf(messageId: string) {
+    const gone = [...this.attachments.values()].filter((a) => a.messageId === messageId);
+    for (const a of gone) {
+      this.attachments.delete(a.id);
+      this.blobs.delete(a.id);
+    }
+    return gone;
+  }
+
+  async putBlob(attachmentId: string, data: Uint8Array) {
+    this.blobs.set(attachmentId, data);
+  }
+
+  async getBlob(attachmentId: string) {
+    return this.blobs.get(attachmentId) ?? null;
   }
 
   async listBlockerIds(blockedId: string) {

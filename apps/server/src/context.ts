@@ -12,6 +12,7 @@ import type { DigestService } from "./services/digest.js";
 import type { Signer } from "./auth/signed.js";
 import type { ReplyAddresses } from "./mail/inbound.js";
 import type { Metrics } from "./observability/metrics.js";
+import type { FileStorage } from "./files/storage.js";
 import type { Session, Store, User } from "./store/types.js";
 
 declare module "fastify" {
@@ -31,6 +32,8 @@ export interface AppContext {
   typing: TypingRelay;
   auth: AuthService;
   chats: ChatService;
+  /** Where photos and files are kept. */
+  files: FileStorage;
   /** Null when no AI provider is configured. */
   catchUp: CatchUpService | null;
   suggest: SuggestService | null;

@@ -2,9 +2,10 @@ import { and, asc, count, desc, eq, getTableColumns, gt, inArray, isNotNull, isN
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import * as schema from "../db/schema.js";
 import { newId } from "../ids.js";
-import type { Chat, LoginCode, Message, Receipt, Report, Session, Store, User } from "./types.js";
+import type { Attachment, Chat, LoginCode, Message, Receipt, Report, Session, Store, User } from "./types.js";
 
-const { users, loginCodes, chats, chatMembers, messages, sessions, messageReactions, blocks, reports } = schema;
+const { users, loginCodes, chats, chatMembers, messages, sessions, messageReactions, blocks, reports, attachments, attachmentBlobs } =
+  schema;
 
 /** Works with any Drizzle Postgres driver: node-postgres in production, PGlite locally and in tests. */
 export type Database = PgDatabase<PgQueryResultHKT, typeof schema>;
@@ -96,6 +97,55 @@ export class PostgresStore implements Store {
       .where(eq(chatMembers.chatId, chatId))
       .orderBy(asc(chatMembers.joinedAt), asc(chatMembers.userId));
     return { ids: rows.map((r) => r.userId), blockers: rows.filter((r) => r.blocks).map((r) => r.userId) };
+  }
+
+  async createAttachment(a: Attachment) {
+    await this.db.insert(attachments).values(a);
+  }
+
+  async findAttachment(id: string) {
+    const [row] = await this.db.select().from(attachments).where(eq(attachments.id, id));
+    return row ?? null;
+  }
+
+  async markUploaded(id: string, at: Date) {
+    await this.db.update(attachments).set({ uploadedAt: at }).where(eq(attachments.id, id));
+  }
+
+  async attachToMessage(ids: string[], messageId: string, uploaderId: string, chatId: string) {
+    if (!ids.length) return 0;
+    const rows = await this.db
+      .update(attachments)
+      .set({ messageId })
+      .where(
+        and(
+          inArray(attachments.id, ids),
+          eq(attachments.uploaderId, uploaderId),
+          eq(attachments.chatId, chatId),
+          isNotNull(attachments.uploadedAt),
+          isNull(attachments.messageId),
+        ),
+      )
+      .returning({ id: attachments.id });
+    return rows.length;
+  }
+
+  async listAttachments(messageIds: string[]) {
+    if (!messageIds.length) return [];
+    return this.db.select().from(attachments).where(inArray(attachments.messageId, messageIds)).orderBy(asc(attachments.id));
+  }
+
+  async deleteAttachmentsOf(messageId: string) {
+    return this.db.delete(attachments).where(eq(attachments.messageId, messageId)).returning();
+  }
+
+  async putBlob(attachmentId: string, data: Uint8Array) {
+    await this.db.insert(attachmentBlobs).values({ attachmentId, data }).onConflictDoUpdate({ target: attachmentBlobs.attachmentId, set: { data } });
+  }
+
+  async getBlob(attachmentId: string) {
+    const [row] = await this.db.select({ data: attachmentBlobs.data }).from(attachmentBlobs).where(eq(attachmentBlobs.attachmentId, attachmentId));
+    return row ? new Uint8Array(row.data) : null;
   }
 
   async listBlockerIds(blockedId: string) {

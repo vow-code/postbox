@@ -34,9 +34,21 @@ const EnvSchema = z.object({
    */
   REPLY_DOMAIN: z.string().optional(),
   INBOUND_SECRET: z.string().min(16, "INBOUND_SECRET must be at least 16 characters").optional(),
-  /** Bearer token for GET /metrics. Unset: /metrics is open outside production and off in production. */
   /** Optional: email a short notice here when someone reports a user. */
   REPORTS_EMAIL: z.email().optional(),
+  /**
+   * Photos and files. Unset: stored in Postgres (fine for a demo, 5 MB each).
+   * Set S3_BUCKET and the keys for S3 or an S3-compatible store such as
+   * Cloudflare R2 (with S3_ENDPOINT), 20 MB each.
+   */
+  S3_BUCKET: z.string().optional(),
+  S3_REGION: z.string().default("auto"),
+  S3_ENDPOINT: z.url().optional(),
+  S3_ACCESS_KEY_ID: z.string().optional(),
+  S3_SECRET_ACCESS_KEY: z.string().optional(),
+  /** Largest photo or file, in megabytes (default 5 in Postgres, 20 in S3). */
+  MAX_UPLOAD_MB: z.coerce.number().min(1).max(100).optional(),
+  /** Bearer token for GET /metrics. Unset: /metrics is open outside production and off in production. */
   METRICS_TOKEN: z.string().min(16, "METRICS_TOKEN must be at least 16 characters").optional(),
   /** Connections each server keeps to Postgres. Mind the database's own limit across all servers. */
   DB_POOL_SIZE: z.coerce.number().int().min(1).max(200).default(10),
@@ -79,6 +91,9 @@ const Checked = EnvSchema.superRefine((env, ctx) => {
   }
   if (env.REPLY_DOMAIN && !env.INBOUND_SECRET) {
     ctx.addIssue({ code: "custom", path: ["INBOUND_SECRET"], message: "is required when REPLY_DOMAIN is set" });
+  }
+  if (env.S3_BUCKET && (!env.S3_ACCESS_KEY_ID || !env.S3_SECRET_ACCESS_KEY)) {
+    ctx.addIssue({ code: "custom", path: ["S3_ACCESS_KEY_ID"], message: "S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY are required when S3_BUCKET is set" });
   }
   if (env.MAILER === "smtp" && !env.SMTP_URL) {
     ctx.addIssue({ code: "custom", path: ["SMTP_URL"], message: "is required when MAILER=smtp" });

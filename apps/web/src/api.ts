@@ -1,4 +1,4 @@
-import type { AuthResponse, CatchUpResponse, ChatDto, ClientEvent, FeaturesDto, MessageDto, OutboxEntry, PresenceDto, ReactionDto, ReceiptDto, SearchResponse, ServerEvent, SessionDto, SuggestRepliesResponse, SyncResponse, UserDto } from "@postbox/shared";
+import type { AuthResponse, CatchUpResponse, ChatDto, ClientEvent, FeaturesDto, MessageDto, OutboxEntry, PresenceDto, ReactionDto, ReceiptDto, SearchResponse, ServerEvent, SessionDto, SuggestRepliesResponse, SyncResponse, UploadTicketDto, UserDto } from "@postbox/shared";
 
 /**
  * The session lives in an httpOnly cookie that the browser sends by itself,
@@ -49,8 +49,35 @@ export const api = {
   createChat: (to: string[], name?: string) => call<ChatDto>("POST", "/api/chats", { to, name }),
   messages: (chatId: string, before?: string) =>
     call<MessageDto[]>("GET", `/api/chats/${chatId}/messages${before ? `?before=${before}` : ""}`),
-  send: (chatId: string, body: string, clientId: string, replyToId?: string) =>
-    call<MessageDto>("POST", `/api/chats/${chatId}/messages`, { body, clientId, replyToId }),
+  send: (chatId: string, body: string, clientId: string, replyToId?: string, attachmentIds?: string[]) =>
+    call<MessageDto>("POST", `/api/chats/${chatId}/messages`, {
+      body,
+      clientId,
+      replyToId,
+      attachmentIds: attachmentIds?.length ? attachmentIds : undefined,
+    }),
+  /**
+   * Uploads one file for a chat: asks where to put it, then PUTs the bytes
+   * there (to this server, or straight to S3). Returns the attachment id.
+   */
+  async upload(chatId: string, file: File): Promise<string> {
+    const ticket = await call<UploadTicketDto>("POST", `/api/chats/${chatId}/attachments`, {
+      name: file.name || "file",
+      contentType: file.type,
+      size: file.size,
+    });
+    const res = await fetch(ticket.uploadUrl, {
+      method: "PUT",
+      headers: ticket.headers,
+      body: file,
+      credentials: ticket.uploadUrl.startsWith("/") ? "same-origin" : "omit",
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new ApiError(res.status, data.error ?? "Upload failed.");
+    }
+    return ticket.attachmentId;
+  },
   search: (q: string, before?: string) =>
     call<SearchResponse>("GET", `/api/search?q=${encodeURIComponent(q)}${before ? `&before=${encodeURIComponent(before)}` : ""}`),
   editMessage: (chatId: string, messageId: string, body: string) =>

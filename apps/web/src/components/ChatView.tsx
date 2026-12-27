@@ -1,4 +1,6 @@
 import {
+  ATTACHMENT_TYPES,
+  INLINE_IMAGE_TYPES,
   type CatchUpResponse,
   type ChatDto,
   DELETE_WINDOW_MS,
@@ -15,6 +17,47 @@ import { api } from "../api";
 import type { LocalMessage } from "../outbox";
 import { TYPING_EVERY_MS, describePresence, typingLabel } from "../presence";
 
+const MAX_FILES = 10;
+
+interface PendingFile {
+  key: string;
+  file: File;
+  preview: string | null;
+  status: "uploading" | "ready" | "failed";
+  attachmentId?: string;
+  error?: string;
+}
+
+const size = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+
+/** Photos as a grid (click opens full size), other files as download links. */
+function Attachments({ items }: { items: LocalMessage["attachments"] }) {
+  const images = items.filter((a) => (INLINE_IMAGE_TYPES as readonly string[]).includes(a.contentType));
+  const others = items.filter((a) => !images.includes(a));
+  return (
+    <div className="attachments">
+      {images.length > 0 && (
+        <div className={`photo-grid n${Math.min(images.length, 4)}`}>
+          {images.map((a) => (
+            <a key={a.id} href={a.url} target="_blank" rel="noreferrer">
+              <img src={a.url} alt={a.name} loading="lazy" />
+            </a>
+          ))}
+        </div>
+      )}
+      {others.map((a) => (
+        <a key={a.id} className="file-link" href={a.url} download={a.name}>
+          <span className="file-icon">📄</span>
+          <span>
+            <span className="small">{a.name}</span>
+            <span className="muted tiny"> · {size(a.size)}</span>
+          </span>
+        </a>
+      ))}
+    </div>
+  );
+}
+
 const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 
 const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -28,6 +71,9 @@ export function ChatView({
   onSend,
   onRetry,
   onReact = () => {},
+  onUpload = async () => {
+    throw new Error("Uploads aren't available.");
+  },
   onEdit = async () => {},
   onDelete = async () => {},
   focus,
@@ -41,7 +87,9 @@ export function ChatView({
   presence?: Record<string, PresenceDto>;
   /** Ids of the members typing right now. */
   typing?: string[];
-  onSend: (body: string, replyTo: LocalMessage["replyTo"]) => void;
+  onSend: (body: string, replyTo: LocalMessage["replyTo"], attachments: LocalMessage["attachments"]) => void;
+  /** Uploads one file to this chat; resolves to its attachment id. */
+  onUpload?: (file: File) => Promise<string>;
   onRetry: (message: LocalMessage) => void;
   /** Toggle your reaction: the same emoji again removes it. */
   onReact?: (message: LocalMessage, emoji: string) => void;
@@ -82,6 +130,30 @@ export function ChatView({
     }
   }
   const [draft, setDraft] = useState("");
+  const [files, setFiles] = useState<PendingFile[]>([]);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const uploading = files.some((f) => f.status === "uploading");
+  const ready = files.filter((f) => f.status === "ready");
+
+  function addFiles(list: FileList | File[]) {
+    const picked = [...list].slice(0, Math.max(0, MAX_FILES - files.length));
+    for (const file of picked) {
+      const local: PendingFile = {
+        key: `${Date.now()}-${Math.random()}`,
+        file,
+        preview: file.type.startsWith("image/") ? URL.createObjectURL(file) : null,
+        status: "uploading",
+      };
+      setFiles((all) => [...all, local]);
+      onUpload(file).then(
+        (attachmentId) => setFiles((all) => all.map((f) => (f.key === local.key ? { ...f, status: "ready", attachmentId } : f))),
+        (err) =>
+          setFiles((all) =>
+            all.map((f) => (f.key === local.key ? { ...f, status: "failed", error: err instanceof Error ? err.message : "Upload failed." } : f)),
+          ),
+      );
+    }
+  }
   const [replyTo, setReplyTo] = useState<LocalMessage | null>(null);
   const [picking, setPicking] = useState<string | null>(null); // message id with the emoji picker open
   const [editing, setEditing] = useState<LocalMessage | null>(null);
@@ -196,8 +268,8 @@ export function ChatView({
   function send(e: FormEvent) {
     e.preventDefault();
     const body = draft.trim();
-    if (!body) return;
     if (editing) {
+      if (!body) return;
       const target = editing;
       setChangeError(null);
       onEdit(target, body).then(
@@ -209,11 +281,21 @@ export function ChatView({
       );
       return;
     }
+    if (!body && !ready.length) return;
+    if (uploading) return;
     setDraft("");
     lastTypingSent.current = 0;
+    const attachments = ready.map((f) => ({
+      id: f.attachmentId!,
+      name: f.file.name,
+      contentType: f.file.type,
+      size: f.file.size,
+      url: f.preview ?? "",
+    }));
+    setFiles([]);
     const quote = replyTo ? { id: replyTo.id, senderId: replyTo.senderId, body: replyTo.body.slice(0, 160), deleted: false } : null;
     setReplyTo(null);
-    onSend(body, quote); // shows at once; delivery state appears on the bubble
+    onSend(body, quote, attachments); // shows at once; delivery state appears on the bubble
   }
 
   return (
@@ -321,10 +403,11 @@ export function ChatView({
                   <div className="quote-body">{m.replyTo.deleted ? <em>Deleted message</em> : m.replyTo.body}</div>
                 </div>
               )}
+              {!m.deleted && m.attachments.length > 0 && <Attachments items={m.attachments} />}
               {m.deleted ? (
                 <div className="deleted">{mine ? "You deleted this message" : "This message was deleted"}</div>
               ) : (
-                <div>{m.body}</div>
+                m.body && <div>{m.body}</div>
               )}
               <div className="meta">
                 {m.editedAt && !m.deleted && <span title={`Edited ${time(m.editedAt)}`}>edited · </span>}
@@ -474,10 +557,66 @@ export function ChatView({
           </button>
         </div>
       )}
+      {files.length > 0 && (
+        <div className="pending-files">
+          {files.map((f) => (
+            <div key={f.key} className={`pending-file ${f.status}`} title={f.error ?? f.file.name}>
+              {f.preview ? <img src={f.preview} alt="" /> : <span className="file-icon">📄</span>}
+              <span className="tiny">{f.status === "uploading" ? "Uploading…" : f.status === "failed" ? f.error : f.file.name}</span>
+              <button
+                type="button"
+                className="link tiny"
+                aria-label={`Remove ${f.file.name}`}
+                onClick={() => setFiles((all) => all.filter((x) => x.key !== f.key))}
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      <input
+        ref={fileInput}
+        type="file"
+        multiple
+        hidden
+        accept={ATTACHMENT_TYPES.join(",")}
+        onChange={(e) => {
+          if (e.target.files) addFiles(e.target.files);
+          e.target.value = "";
+        }}
+      />
       {chat.canSend ? (
-        <form className="composer" onSubmit={send}>
-          <input ref={inputRef} value={draft} onChange={(e) => edit(e.target.value)} placeholder="Type a message" maxLength={4000} />
-          <button disabled={!draft.trim()}>{editing ? "Save" : "Send"}</button>
+        <form
+          className="composer"
+          onSubmit={send}
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            e.preventDefault();
+            if (!editing && e.dataTransfer.files.length) addFiles(e.dataTransfer.files);
+          }}
+        >
+          {!editing && (
+            <>
+              <button type="button" className="attach" aria-label="Attach photos or files" onClick={() => fileInput.current?.click()}>
+                📎
+              </button>
+            </>
+          )}
+          <input
+            ref={inputRef}
+            value={draft}
+            onChange={(e) => edit(e.target.value)}
+            onPaste={(e) => {
+              if (!editing && e.clipboardData.files.length) {
+                e.preventDefault();
+                addFiles(e.clipboardData.files);
+              }
+            }}
+            placeholder={ready.length ? "Add a caption" : "Type a message"}
+            maxLength={4000}
+          />
+          <button disabled={uploading || (!draft.trim() && (!!editing || !ready.length))}>{editing ? "Save" : "Send"}</button>
         </form>
       ) : (
         <div className="composer blocked-note small">

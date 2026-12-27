@@ -25,6 +25,7 @@ for each risk, what an attacker would try and what stops them.
 | Reading or posting in a chat you're not in | Every chat route checks membership in the same query that loads the members; websocket events go only to members. |
 | Abusing the realtime socket | Only typing signals are accepted from clients, validated, size-capped and throttled; a bad frame is ignored. At most 20 sockets per account per server. |
 | Spamming messages or profile changes | 120 messages a minute, 30 new chats an hour, 30 profile changes an hour, 600 receipt updates a minute per person. |
+| Shared files as an attack (fake images, HTML, huge uploads) | Only a fixed list of file types; images are shown inline only for JPEG, PNG, GIF and WebP, and their first bytes must match the type; everything else downloads as `application/octet-stream`. File responses carry `nosniff` and a `sandbox` CSP, so even an opened file can't run script. Size is checked against the declared size (5 MB in Postgres, 20 MB in S3) and S3 upload links are signed for that exact type and size. Files are served only through `/api/files/:id`, which checks chat membership; before sending, only the uploader can see an upload. 60 uploads an hour per person. |
 | Unwanted contact and harassment | Anyone can block anyone: in their direct chat neither side can send or react, typing and online status stop, and the blocked person can't start a new chat with them or add them to a group. People can also allow new chats only from those they already talk to. The refusal reads the same for a block and for that setting, so it doesn't reveal a block. Reports copy the reported person's last 10 messages in that chat (which the reporter could already see) into a `reports` table, 10 reports an hour per person; an optional `REPORTS_EMAIL` gets a notice without the message text. |
 | Turning off someone else's email digests | Unsubscribe links are HMAC-signed per user; the link only shows a button, the change needs a POST. |
 | Posting by email as someone else | Reply addresses are HMAC-signed per person and chat; the sender must match the account and still be in the chat; the forwarder must know a shared secret. Email "From" can be forged, so the forwarder should reject mail failing SPF/DKIM/DMARC (docs/EMAIL.md). |
@@ -49,6 +50,8 @@ above (inline styles are allowed for the small server-rendered pages).
 - Dependency audit, Dec 27, 2026: no known vulnerabilities in production
   dependencies. Four moderate ones are in `esbuild` pulled in by `drizzle-kit`,
   a development tool that generates migrations and never runs in production.
+- Uploads that are never sent stay in storage; a cleanup job for them is not
+  written yet.
 - Reports have no review screen yet: whoever runs the server reads the
   `reports` table directly. Blocks don't hide a person's messages in groups
   you share, which is how most messengers behave too.

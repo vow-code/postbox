@@ -19,9 +19,11 @@ export function pendingMessage(
   body: string,
   clientId: string,
   replyTo: MessageDto["replyTo"] = null,
+  attachments: MessageDto["attachments"] = [],
 ): LocalMessage {
   return {
     replyTo,
+    attachments,
     reactions: [],
     editedAt: null,
     deleted: false,

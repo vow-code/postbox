@@ -58,6 +58,26 @@ Render's free plan blocks outgoing SMTP, so Gmail SMTP works on your computer bu
 
 "Catch me up" stays hidden until you add `ANTHROPIC_API_KEY` under Environment. See [AI.md](AI.md) for costs and options.
 
+## Photos and files on Render
+
+Nothing to set up: by default photos and files are stored in Postgres, up to
+5 MB each. That's fine for a demo, but Neon's free plan has 0.5 GB in total,
+so for real use point Postbox at object storage. Cloudflare R2 has a free tier:
+
+1. In Cloudflare, create an R2 bucket (for example `postbox`) and an API token
+   with Object Read & Write on it.
+2. On the bucket, add a CORS rule allowing `PUT` and `GET` from your Render
+   link, with the `content-type` header.
+3. On Render, add `S3_BUCKET`, `S3_ENDPOINT`
+   (`https://<account id>.r2.cloudflarestorage.com`), `S3_ACCESS_KEY_ID` and
+   `S3_SECRET_ACCESS_KEY`. Leave `S3_REGION` as `auto`.
+
+Browsers then upload straight to R2 with a 10-minute signed link that fixes
+the file's type and exact size, and photos load through `/api/files/:id`,
+which checks you're in the chat and redirects to a 5-minute signed link.
+Files already stored in Postgres stay there and keep working only while
+`S3_BUCKET` is unset, so switch before people start sharing.
+
 ## Free plan behaviour
 
 The free service sleeps after about 15 minutes without visitors and takes up to a minute to wake. Open the link a minute before a demo.

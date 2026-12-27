@@ -14,6 +14,7 @@ const saved = (id: string, clientId: string | null, body = "hi"): MessageDto => 
   reactions: [],
   editedAt: null,
   deleted: false,
+  attachments: [],
   createdAt: "2026-01-01T00:00:00Z",
 });
 

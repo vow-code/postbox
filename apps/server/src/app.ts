@@ -33,7 +33,9 @@ import { ReplyAddresses } from "./mail/inbound.js";
 import { userRoutes } from "./routes/users.js";
 import { AuthService } from "./services/auth.js";
 import { CatchUpService } from "./services/catchup.js";
+import { DatabaseStorage, type FileStorage, S3Storage } from "./files/storage.js";
 import { ChatService } from "./services/chats.js";
+import { fileRoutes } from "./routes/files.js";
 import { SuggestService } from "./services/suggest.js";
 import { DigestService } from "./services/digest.js";
 import { Signer } from "./auth/signed.js";
@@ -76,6 +78,21 @@ export async function buildApp({
   });
   const metrics = createMetrics();
   const production = config.NODE_ENV === "production";
+  const maxUpload = config.MAX_UPLOAD_MB ? config.MAX_UPLOAD_MB * 1024 * 1024 : undefined;
+  const files: FileStorage =
+    config.S3_BUCKET && config.S3_ACCESS_KEY_ID && config.S3_SECRET_ACCESS_KEY
+      ? new S3Storage({
+          bucket: config.S3_BUCKET,
+          region: config.S3_REGION,
+          endpoint: config.S3_ENDPOINT,
+          accessKeyId: config.S3_ACCESS_KEY_ID,
+          secretAccessKey: config.S3_SECRET_ACCESS_KEY,
+          maxBytes: maxUpload,
+        })
+      : new DatabaseStorage(store, maxUpload);
+  // Direct-to-S3 uploads and downloads need the bucket's origin allowed by the page.
+  const fileOrigins = files.origins.join(" ");
+  const csp = `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: ${fileOrigins}; media-src 'self' blob: ${fileOrigins}; connect-src 'self' ${fileOrigins}; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`.replace(/ +;/g, ";");
   app.addHook("onSend", async (req, reply, payload) => {
     reply.header("x-request-id", req.id);
     // Security headers (see docs/SECURITY.md).
@@ -88,10 +105,7 @@ export async function buildApp({
     if (String(reply.getHeader("content-type") ?? "").startsWith("text/html")) {
       // Scripts only from our own origin, no plugins, no framing. Inline styles are
       // allowed for the server-rendered pages (status, unsubscribe).
-      reply.header(
-        "content-security-policy",
-        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
-      );
+      reply.header("content-security-policy", csp);
     }
     return payload;
   });
@@ -176,7 +190,8 @@ export async function buildApp({
     presence,
     typing: new TypingRelay(store, hub),
     auth: new AuthService(store, outbox, sessions, config.APP_URL, logError),
-    chats: new ChatService(store, hub, { mailer: outbox, appUrl: config.APP_URL, log: logError, reportsTo: config.REPORTS_EMAIL }),
+    chats: new ChatService(store, hub, { mailer: outbox, appUrl: config.APP_URL, log: logError, reportsTo: config.REPORTS_EMAIL }, files),
+    files,
     catchUp: ai ? new CatchUpService(store, ai, logError) : null,
     suggest: ai ? new SuggestService(store, ai, logError) : null,
     digest: new DigestService(store, registry, outbox, signer, {
@@ -237,6 +252,7 @@ export async function buildApp({
   await app.register(async (scope) => meRoutes(scope, ctx));
   await app.register(async (scope) => userRoutes(scope, ctx));
   await app.register(async (scope) => chatRoutes(scope, ctx));
+  await app.register(async (scope) => fileRoutes(scope, ctx));
   await app.register(async (scope) => realtimeRoutes(scope, ctx));
   await app.register(async (scope) => digestRoutes(scope, ctx));
   if (replies && config.INBOUND_SECRET) {

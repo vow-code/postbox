@@ -291,16 +291,30 @@ function Messenger({
    * retries safe: the server saves it once however many attempts get through.
    */
   const sendMessage = useCallback(
-    async (chatId: string, body: string, clientId = newClientId(), replyTo: LocalMessage["replyTo"] = null) => {
+    async (
+      chatId: string,
+      body: string,
+      clientId = newClientId(),
+      replyTo: LocalMessage["replyTo"] = null,
+      attachments: LocalMessage["attachments"] = [],
+    ) => {
       const update = (fn: (list: LocalMessage[]) => LocalMessage[]) =>
         setMessages((all) => ({ ...all, [chatId]: fn(all[chatId] ?? []) }));
       update((list) =>
         list.some((m) => m.clientId === clientId)
           ? setStatus(list, clientId, "pending")
-          : [...list, pendingMessage(chatId, me.id, body, clientId, replyTo)],
+          : [...list, pendingMessage(chatId, me.id, body, clientId, replyTo, attachments)],
       );
       try {
-        const saved = await withRetry(() => api.send(chatId, body, clientId, replyTo?.id));
+        const saved = await withRetry(() =>
+          api.send(
+            chatId,
+            body,
+            clientId,
+            replyTo?.id,
+            attachments.map((a) => a.id),
+          ),
+        );
         update((list) => reconcile(list, saved));
       } catch {
         update((list) => setStatus(list, clientId, "failed"));
@@ -411,7 +425,9 @@ function Messenger({
                   <span className="muted small">
                     {c.lastMessage?.deleted
                       ? "This message was deleted"
-                      : (c.lastMessage?.body ?? (c.kind === "group" ? "Group created" : "New chat"))}
+                      : c.lastMessage && !c.lastMessage.body
+                        ? "📎 Photo or file"
+                        : (c.lastMessage?.body ?? (c.kind === "group" ? "Group created" : "New chat"))}
                   </span>
                 )}
               </button>
@@ -453,8 +469,9 @@ function Messenger({
               presence={presence}
               typing={typingNow(typing[active.id])}
               onTyping={() => realtime.current?.send({ type: "typing", chatId: active.id })}
-              onSend={(body, replyTo) => void sendMessage(active.id, body, undefined, replyTo)}
-              onRetry={(m) => void sendMessage(active.id, m.body, m.clientId!, m.replyTo)}
+              onSend={(body, replyTo, attachments) => void sendMessage(active.id, body, undefined, replyTo, attachments)}
+              onRetry={(m) => void sendMessage(active.id, m.body, m.clientId!, m.replyTo, m.attachments)}
+              onUpload={(file) => api.upload(active.id, file)}
               onEdit={async (m, body) => {
                 const saved = await api.editMessage(active.id, m.id, body);
                 setMessages((all) => ({ ...all, [saved.chatId]: applyUpdate(all[saved.chatId] ?? [], saved) }));

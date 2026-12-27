@@ -1,17 +1,27 @@
-import { type ChatDto, DELETE_WINDOW_MS, EDIT_WINDOW_MS, type MessageDto, type SearchResponse } from "@postbox/shared";
+import { type AttachmentDto, type ChatDto, DELETE_WINDOW_MS, type UploadTicketDto, EDIT_WINDOW_MS, type MessageDto, type SearchResponse } from "@postbox/shared";
 import { RateLimiter } from "../auth/rate-limit.js";
 import { HttpError } from "../errors.js";
 import type { Mailer } from "../mail/mailer.js";
 import { inviteEmail } from "../mail/templates.js";
 import { newId } from "../ids.js";
 import type { Hub } from "../realtime/hub.js";
-import type { Chat, Message, Reaction, Report, Store, User } from "../store/types.js";
+import { DatabaseStorage, type FileStorage } from "../files/storage.js";
+import type { Attachment, Chat, Message, Reaction, Report, Store, User } from "../store/types.js";
 import { toUserDto } from "./auth.js";
 
 const QUOTE_CHARS = 160;
 
 /** A message as the API shows it. Pass the quoted message and reactions when known. */
-export function toMessageDto(m: Message, replyTo?: Message | null, reactions: Reaction[] = []): MessageDto {
+export function toAttachmentDto(a: Attachment): AttachmentDto {
+  return { id: a.id, name: a.name, contentType: a.contentType, size: a.size, url: `/api/files/${a.id}` };
+}
+
+export function toMessageDto(
+  m: Message,
+  replyTo?: Message | null,
+  reactions: Reaction[] = [],
+  attachments: Attachment[] = [],
+): MessageDto {
   const byEmoji = new Map<string, string[]>();
   for (const r of reactions) byEmoji.set(r.emoji, [...(byEmoji.get(r.emoji) ?? []), r.userId]);
   return {
@@ -20,6 +30,7 @@ export function toMessageDto(m: Message, replyTo?: Message | null, reactions: Re
       : null,
     editedAt: m.editedAt?.toISOString() ?? null,
     deleted: !!m.deletedAt,
+    attachments: attachments.map(toAttachmentDto),
     reactions: [...byEmoji].map(([emoji, userIds]) => ({ emoji, userIds })),
     id: m.id,
     chatId: m.chatId,
@@ -85,6 +96,23 @@ function refuseIfBlocked(me: User, blockers: string[]) {
   );
 }
 
+/** Checks an image's first bytes against its declared type, so nothing else is served as a picture. */
+export function looksLike(contentType: string, b: Uint8Array) {
+  const starts = (...sig: number[]) => sig.every((v, i) => b[i] === v);
+  switch (contentType) {
+    case "image/jpeg":
+      return starts(0xff, 0xd8, 0xff);
+    case "image/png":
+      return starts(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
+    case "image/gif":
+      return starts(0x47, 0x49, 0x46, 0x38);
+    case "image/webp":
+      return starts(0x52, 0x49, 0x46, 0x46) && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50;
+    default:
+      return true;
+  }
+}
+
 export type Recipient = { username: string } | { email: string };
 
 export interface InviteOptions {
@@ -107,11 +135,13 @@ export class ChatService {
   private receiptsByUser = new RateLimiter(600, 60 * 1000);
   private searchesByUser = new RateLimiter(60, 60 * 1000);
   private reportsByUser = new RateLimiter(10, 60 * 60 * 1000);
+  private uploadsByUser = new RateLimiter(60, 60 * 60 * 1000);
 
   constructor(
     private store: Store,
     private hub: Hub,
     private invites?: InviteOptions,
+    private files: FileStorage = new DatabaseStorage(store),
   ) {}
 
   /**
@@ -211,6 +241,7 @@ export class ChatService {
     body: string,
     clientId?: string,
     replyToId?: string,
+    attachmentIds: string[] = [],
   ): Promise<{ message: MessageDto; created: boolean }> {
     if (!this.sendsByUser.take(me.id)) throw new HttpError(429, "You're sending messages very fast. Wait a moment.");
     // The member list is needed for delivery anyway, so it doubles as the access check.
@@ -220,6 +251,7 @@ export class ChatService {
     // A quote must point at a message in the same chat (one extra lookup, only when replying).
     const quoted = replyToId ? await this.store.findMessage(chatId, replyToId) : null;
     if (replyToId && (!quoted || quoted.deletedAt)) throw new HttpError(400, "The message you're replying to isn't in this chat.");
+    const files = attachmentIds.length ? await this.checkUploads(me, chatId, [...new Set(attachmentIds)], Boolean(clientId)) : [];
     const { message, created } = await this.store.addMessage({
       id: newId("msg"),
       chatId,
@@ -233,9 +265,79 @@ export class ChatService {
       createdAt: new Date(),
     });
     if (message.chatId !== chatId) throw new HttpError(409, "That message id was already used in another chat.");
-    const dto = toMessageDto(message, quoted);
+    if (created && files.length) await this.store.attachToMessage(files.map((f) => f.id), message.id, me.id, chatId);
+    const attached = files.length ? await this.store.listAttachments([message.id]) : [];
+    const dto = toMessageDto(message, quoted, [], attached);
     if (created) this.hub.sendTo(members, { type: "message.created", message: dto });
     return { message: dto, created };
+  }
+
+  /**
+   * Files sent with a message must be the sender's own uploads to this chat,
+   * finished, and not already sent (a retry with the same clientId may repeat them).
+   */
+  private async checkUploads(me: User, chatId: string, ids: string[], isRetryable: boolean) {
+    const found: Attachment[] = [];
+    for (const id of ids) {
+      const a = await this.store.findAttachment(id);
+      if (!a || a.uploaderId !== me.id || a.chatId !== chatId || (a.messageId && !isRetryable)) {
+        throw new HttpError(400, "One of those files isn't yours to send here.");
+      }
+      if (!a.uploadedAt) {
+        if (!(await this.files.hasFile(a))) throw new HttpError(400, `${a.name} hasn't finished uploading.`);
+        await this.store.markUploaded(a.id, new Date());
+        a.uploadedAt = new Date();
+      }
+      found.push(a);
+    }
+    return found;
+  }
+
+  /** Starts an upload: records the file and says where the browser should PUT it. */
+  async startUpload(me: User, chatId: string, file: { name: string; contentType: string; size: number }): Promise<UploadTicketDto> {
+    if (!this.uploadsByUser.take(me.id)) throw new HttpError(429, "That's a lot of files. Try again later.");
+    await this.requireMember(chatId, me.id);
+    if (file.size > this.files.maxBytes) {
+      throw new HttpError(413, `Files can be up to ${Math.round(this.files.maxBytes / 1024 / 1024)} MB.`);
+    }
+    const a: Attachment = {
+      id: newId("att"),
+      chatId,
+      uploaderId: me.id,
+      messageId: null,
+      name: file.name,
+      contentType: file.contentType,
+      size: file.size,
+      uploadedAt: null,
+      createdAt: new Date(),
+    };
+    await this.store.createAttachment(a);
+    const target = await this.files.uploadTarget(a);
+    return { attachmentId: a.id, uploadUrl: target.url, headers: target.headers, maxBytes: this.files.maxBytes };
+  }
+
+  /** Built-in storage only: the browser's PUT lands here. */
+  async receiveUpload(me: User, attachmentId: string, contentType: string | undefined, bytes: Uint8Array) {
+    const a = await this.store.findAttachment(attachmentId);
+    if (!a || a.uploaderId !== me.id) throw new HttpError(404, "Upload not found.");
+    if (a.uploadedAt) throw new HttpError(409, "That file was already uploaded.");
+    if (contentType?.split(";")[0]?.trim() !== a.contentType) throw new HttpError(400, "The file type doesn't match the upload.");
+    if (bytes.length !== a.size) throw new HttpError(400, "The file size doesn't match the upload.");
+    if (a.contentType.startsWith("image/") && !looksLike(a.contentType, bytes)) throw new HttpError(400, "That isn't a valid image.");
+    await this.store.putBlob(a.id, bytes);
+    await this.store.markUploaded(a.id, new Date());
+  }
+
+  /** A file, for someone in its chat. */
+  async fileFor(me: User, attachmentId: string) {
+    const a = await this.store.findAttachment(attachmentId);
+    // Before it's sent, only the uploader sees it (for previews); after, everyone in the chat.
+    if (!a || !a.uploadedAt || (a.messageId ? !(await this.store.isMember(a.chatId, me.id)) : a.uploaderId !== me.id)) {
+      throw new HttpError(404, "File not found.");
+    }
+    const body = await this.files.download(a);
+    if (!body) throw new HttpError(404, "File not found.");
+    return { attachment: a, body };
   }
 
   /**
@@ -299,10 +401,15 @@ export class ChatService {
     for (const [chatId, ids] of quotedIds) {
       for (const q of await this.store.findMessagesByIds(chatId, [...ids])) quoted.set(q.id, q);
     }
-    const reactions = await this.store.listReactions(messages.map((m) => m.id));
+    const ids = messages.map((m) => m.id);
+    const [reactions, files] = await Promise.all([this.store.listReactions(ids), this.store.listAttachments(ids)]);
     const byMessage = new Map<string, Reaction[]>();
     for (const r of reactions) byMessage.set(r.messageId, [...(byMessage.get(r.messageId) ?? []), r]);
-    return messages.map((m) => toMessageDto(m, m.replyToId ? (quoted.get(m.replyToId) ?? null) : null, byMessage.get(m.id)));
+    const filesOf = new Map<string, Attachment[]>();
+    for (const f of files) filesOf.set(f.messageId!, [...(filesOf.get(f.messageId!) ?? []), f]);
+    return messages.map((m) =>
+      toMessageDto(m, m.replyToId ? (quoted.get(m.replyToId) ?? null) : null, byMessage.get(m.id), filesOf.get(m.id)),
+    );
   }
 
   /** Sets or clears your reaction on a message and tells the chat. */
@@ -435,6 +542,9 @@ export class ChatService {
       throw new HttpError(403, "Messages can only be deleted for everyone within an hour of sending.");
     }
     const updated = await this.store.updateMessage(chatId, messageId, { deletedAt: now });
+    for (const a of await this.store.deleteAttachmentsOf(messageId)) {
+      await this.files.remove(a).catch((err) => this.invites?.log?.("could not remove a file", err));
+    }
     return this.announceChange(members, updated!);
   }
 

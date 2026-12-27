@@ -19,6 +19,18 @@ export interface User {
   createdAt: Date;
 }
 
+export interface Attachment {
+  id: string;
+  chatId: string;
+  uploaderId: string;
+  messageId: string | null;
+  name: string;
+  contentType: string;
+  size: number;
+  uploadedAt: Date | null;
+  createdAt: Date;
+}
+
 export interface Report {
   id: string;
   reporterId: string;
@@ -107,6 +119,17 @@ export interface Store {
    * members who have blocked the other one. One round trip.
    */
   listMembersForSend(chatId: string): Promise<{ ids: string[]; blockers: string[] }>;
+  createAttachment(a: Attachment): Promise<void>;
+  findAttachment(id: string): Promise<Attachment | null>;
+  markUploaded(id: string, at: Date): Promise<void>;
+  /** Ties uploaded, unsent attachments of this sender in this chat to a message; returns how many were tied. */
+  attachToMessage(ids: string[], messageId: string, uploaderId: string, chatId: string): Promise<number>;
+  listAttachments(messageIds: string[]): Promise<Attachment[]>;
+  /** Removes a message's attachments (delete for everyone); returns them so stored files can be removed too. */
+  deleteAttachmentsOf(messageId: string): Promise<Attachment[]>;
+  /** File bytes for the built-in storage. */
+  putBlob(attachmentId: string, data: Uint8Array): Promise<void>;
+  getBlob(attachmentId: string): Promise<Uint8Array | null>;
   /** Ids of the people who have blocked this person. */
   listBlockerIds(blockedId: string): Promise<string[]>;
   /** Whether either of two people has blocked the other. */

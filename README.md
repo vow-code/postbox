@@ -21,7 +21,7 @@ Phone numbers are personal. Sharing one to join a group chat with a club, a clas
 - Message history with cursor pagination.
 - Postgres storage (day 2) with versioned SQL migrations that run on startup. Locally it uses PGlite, a real Postgres engine built into the app, so there's nothing to install; in production it connects to any Postgres via `DATABASE_URL`.
 - A responsive React web app, and a dev inbox panel that shows "sent" emails so you can demo several users without real inboxes.
-- 89 tests locally and 120 in CI. The server's behaviour tests run against the in-memory store, PGlite, and in CI a real Postgres server, so the stores can't drift apart.
+- 93 tests locally and 124 in CI. The server's behaviour tests run against the in-memory store, PGlite, and in CI a real Postgres server, so the stores can't drift apart.
 
 ## Architecture
 

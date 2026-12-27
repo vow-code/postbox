@@ -40,7 +40,7 @@ The hard problem every messenger has to solve, and a strong interview story.
 ## Phase 6: Production polish (days 19 to 20)
 
 - [x] **Day 19** Structured logs with request ids, Prometheus metrics, a public status page, graceful handling of database disconnects.
-- [ ] **Day 20** Security headers, audit of rate limits, dependency audit, a short threat model, and keeping the free deploy warm for demos.
+- [x] **Day 20** Security headers, audit of rate limits, dependency audit, a short threat model, and keeping the free deploy warm for demos.
 
 ## Phase 7: Messenger features (days 21 to 25)
 

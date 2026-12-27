@@ -1,5 +1,6 @@
 import { NotificationSettingsBody, type SessionDto, SetUsernameBody, UpdateMeBody } from "@postbox/shared";
 import type { FastifyInstance } from "fastify";
+import { RateLimiter } from "../auth/rate-limit.js";
 import { describeDevice } from "../auth/sessions.js";
 import type { AppContext } from "../context.js";
 import { HttpError } from "../errors.js";
@@ -9,6 +10,11 @@ import { parse } from "../validate.js";
 
 export async function meRoutes(app: FastifyInstance, ctx: AppContext) {
   const auth = { preHandler: ctx.requireUser };
+  // Every profile change is broadcast to all your contacts, so cap how often it can happen.
+  const profileChanges = new RateLimiter(30, 60 * 60 * 1000);
+  const limitProfile = (userId: string) => {
+    if (!profileChanges.take(userId)) throw new HttpError(429, "Too many profile changes. Try again later.");
+  };
 
   /** Tells everyone who shares a chat with this user, each with only what they may see. */
   async function broadcastProfile(user: User) {
@@ -22,6 +28,7 @@ export async function meRoutes(app: FastifyInstance, ctx: AppContext) {
   /** Change your display name; everyone you chat with sees it update live. */
   app.patch("/api/me", auth, async (req) => {
     const { displayName } = parse(UpdateMeBody, req.body);
+    limitProfile(req.user!.id);
     const user = await ctx.store.updateDisplayName(req.user!.id, displayName);
     await broadcastProfile(user);
     return toUserDto(user, user.id);
@@ -37,6 +44,7 @@ export async function meRoutes(app: FastifyInstance, ctx: AppContext) {
   /** Pick or change your @username. */
   app.put("/api/me/username", auth, async (req) => {
     const { username } = parse(SetUsernameBody, req.body);
+    limitProfile(req.user!.id);
     const me = req.user!;
     const user = await ctx.store.setUsername(me.id, username);
     if (!user) throw new HttpError(409, `@${username} is taken. Try another.`);

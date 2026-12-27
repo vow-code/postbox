@@ -62,6 +62,8 @@ Render's free plan blocks outgoing SMTP, so Gmail SMTP works on your computer bu
 
 The free service sleeps after about 15 minutes without visitors and takes up to a minute to wake. Open the link a minute before a demo.
 
+To keep it awake during the day, set a repository variable on GitHub: Settings > Secrets and variables > Actions > Variables > New repository variable, name `KEEP_WARM_URL`, value your Render link (no trailing slash). The "Keep demo warm" workflow then checks `/api/ready` every 10 minutes from 08:30 to 22:30 India time, which fits within Render's 750 free hours a month. You can also run it by hand from the Actions tab right before a demo.
+
 ## Checking a deploy
 
 ```bash

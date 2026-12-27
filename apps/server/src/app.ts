@@ -75,8 +75,25 @@ export async function buildApp({
     },
   });
   const metrics = createMetrics();
-  app.addHook("onSend", async (req, reply) => {
+  const production = config.NODE_ENV === "production";
+  app.addHook("onSend", async (req, reply, payload) => {
     reply.header("x-request-id", req.id);
+    // Security headers (see docs/SECURITY.md).
+    reply.header("x-content-type-options", "nosniff");
+    reply.header("referrer-policy", "strict-origin-when-cross-origin");
+    reply.header("x-frame-options", "DENY");
+    reply.header("cross-origin-opener-policy", "same-origin");
+    reply.header("permissions-policy", "camera=(), microphone=(), geolocation=(), payment=()");
+    if (production) reply.header("strict-transport-security", "max-age=15552000; includeSubDomains");
+    if (String(reply.getHeader("content-type") ?? "").startsWith("text/html")) {
+      // Scripts only from our own origin, no plugins, no framing. Inline styles are
+      // allowed for the server-rendered pages (status, unsubscribe).
+      reply.header(
+        "content-security-policy",
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+      );
+    }
+    return payload;
   });
   app.addHook("onResponse", async (req, reply) => {
     const route = req.routeOptions.url ?? "unmatched";

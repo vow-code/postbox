@@ -1,0 +1,29 @@
+# Keeps the free Render deploy awake so a demo doesn't start with a one-minute
+# cold start. Off until you set the repository variable KEEP_WARM_URL (Settings >
+# Secrets and variables > Actions > Variables), e.g. https://postbox-xxxx.onrender.com
+#
+# Runs every 10 minutes from 03:00 to 16:59 UTC (08:30 to 22:29 in India), which
+# fits in Render's 750 free hours a month. Also runnable by hand ("Run workflow")
+# right before a demo.
+name: Keep demo warm
+
+on:
+  schedule:
+    - cron: "*/10 3-16 * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    if: ${{ vars.KEEP_WARM_URL != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Wake the app and check it's ready
+        run: |
+          for i in 1 2 3 4 5 6; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 60 "${{ vars.KEEP_WARM_URL }}/api/ready" || true)
+            echo "attempt $i: $code"
+            [ "$code" = "200" ] && exit 0
+            sleep 15
+          done
+          exit 1

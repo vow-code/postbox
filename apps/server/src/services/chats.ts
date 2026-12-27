@@ -30,6 +30,11 @@ export class ChatService {
   // per sender (no bulk inviting) and per recipient (nobody gets flooded).
   private invitesBySender = new RateLimiter(20, 60 * 60 * 1000);
   private invitesByRecipient = new RateLimiter(3, 60 * 60 * 1000);
+  // Generous for people, tight for scripts: two messages a second sustained,
+  // 30 new chats an hour, and receipts (sent automatically) ten a second.
+  private sendsByUser = new RateLimiter(120, 60 * 1000);
+  private chatsByUser = new RateLimiter(30, 60 * 60 * 1000);
+  private receiptsByUser = new RateLimiter(600, 60 * 1000);
 
   constructor(
     private store: Store,
@@ -47,6 +52,7 @@ export class ChatService {
     recipients: Array<{ username: string } | { email: string }>,
     name?: string,
   ): Promise<{ chat: ChatDto; created: boolean }> {
+    if (!this.chatsByUser.take(me.id)) throw new HttpError(429, "That's a lot of new chats. Try again later.");
     const found = await Promise.all(
       recipients.map(async (r) => {
         if ("email" in r) return this.store.upsertUserByEmail(r.email);
@@ -127,6 +133,7 @@ export class ChatService {
     body: string,
     clientId?: string,
   ): Promise<{ message: MessageDto; created: boolean }> {
+    if (!this.sendsByUser.take(me.id)) throw new HttpError(429, "You're sending messages very fast. Wait a moment.");
     // The member list is needed for delivery anyway, so it doubles as the access check.
     const members = await this.membersIncluding(chatId, me.id);
     const { message, created } = await this.store.addMessage({
@@ -148,6 +155,7 @@ export class ChatService {
    * senders' ticks update live. Markers must name a message in this chat.
    */
   async markReceipts(me: User, chatId: string, upTo: { deliveredUpTo?: string; readUpTo?: string }) {
+    if (!this.receiptsByUser.take(me.id)) throw new HttpError(429, "Too many updates. Wait a moment.");
     const members = await this.membersIncluding(chatId, me.id);
     for (const id of [upTo.deliveredUpTo, upTo.readUpTo]) {
       if (id && !(await this.store.findMessage(chatId, id))) throw new HttpError(400, "That message isn't in this chat.");

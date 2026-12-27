@@ -2,6 +2,8 @@ import { ClientEvent } from "@postbox/shared";
 import type { FastifyInstance } from "fastify";
 import type { AppContext } from "../context.js";
 
+/** Open sockets one account may hold on one server. */
+const MAX_SOCKETS_PER_USER = 20;
 /** Largest client frame we bother parsing; real ones are under 100 bytes. */
 const MAX_FRAME = 1024;
 
@@ -19,6 +21,11 @@ export async function realtimeRoutes(app: FastifyInstance, ctx: AppContext) {
       return;
     }
     const userId = auth.user.id;
+    // Tabs and devices are fine; hundreds of sockets from one account aren't.
+    if (ctx.hub.connectionCount(userId) >= MAX_SOCKETS_PER_USER) {
+      socket.close(4429, "too many connections");
+      return;
+    }
     ctx.hub.add(userId, socket, auth.session.id);
     ctx.metrics.sockets.inc();
     // Presence updates are queued per socket so a quick open-then-close can't

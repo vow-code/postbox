@@ -20,6 +20,17 @@ const EnvSchema = z.object({
   DATABASE_URL: z.string().optional(),
   /** Folder for the built-in PGlite database used when DATABASE_URL is unset. */
   PGLITE_DIR: z.string().default("./data/pglite"),
+  /**
+   * Who writes "Catch me up" summaries. claude: the Claude API (needs
+   * ANTHROPIC_API_KEY). fake: a canned summary for tests and offline work.
+   * off: the feature is hidden. Unset picks claude when a key is set, fake
+   * outside production, and off otherwise.
+   */
+  AI_PROVIDER: z.enum(["claude", "fake", "off"]).optional(),
+  ANTHROPIC_API_KEY: z.string().optional(),
+  AI_MODEL: z.string().default("claude-opus-5-6"),
+  /** How hard the model thinks. Summaries are easy, so low keeps them fast and cheap. */
+  AI_EFFORT: z.enum(["low", "medium", "high", "xhigh", "max"]).default("low"),
   /** Folder with the built web app; served by the API when it exists. */
   WEB_DIST: z.string().optional(),
   /**
@@ -38,6 +49,9 @@ const Checked = EnvSchema.superRefine((env, ctx) => {
   }
   if (env.MAILER === "brevo" && !env.BREVO_API_KEY) {
     ctx.addIssue({ code: "custom", path: ["BREVO_API_KEY"], message: "is required when MAILER=brevo" });
+  }
+  if (env.AI_PROVIDER === "claude" && !env.ANTHROPIC_API_KEY) {
+    ctx.addIssue({ code: "custom", path: ["ANTHROPIC_API_KEY"], message: "is required when AI_PROVIDER=claude" });
   }
   if (env.MAILER === "smtp" && !env.SMTP_URL) {
     ctx.addIssue({ code: "custom", path: ["SMTP_URL"], message: "is required when MAILER=smtp" });

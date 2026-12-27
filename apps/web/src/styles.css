@@ -92,3 +92,7 @@ button.danger { background: #b91c1c; }
 
 .unread { background: #22c55e; color: white; border-radius: 999px; font-size: 0.72rem; min-width: 1.3rem; padding: 0.05rem 0.4rem; text-align: center; }
 .typing { color: var(--brand); font-style: italic; }
+.catchup-banner { display: flex; gap: 0.6rem; align-items: center; justify-content: center; padding: 0.45rem 0.8rem; background: var(--brand-soft); font-size: 0.85rem; }
+.catchup-banner button:not(.link) { padding: 0.2rem 0.7rem; }
+.catchup { margin: 0.6rem 0.8rem 0; padding: 0.6rem 0.8rem; border: 1px solid var(--border); border-left: 3px solid var(--brand); border-radius: 8px; background: var(--panel); }
+.catchup-text { white-space: pre-wrap; margin: 0.35rem 0; font-size: 0.92rem; line-height: 1.4; }

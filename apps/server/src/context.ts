@@ -5,6 +5,7 @@ import type { Hub } from "./realtime/hub.js";
 import type { PresenceService } from "./realtime/presence.js";
 import type { TypingRelay } from "./realtime/typing.js";
 import type { AuthService } from "./services/auth.js";
+import type { CatchUpService } from "./services/catchup.js";
 import type { ChatService } from "./services/chats.js";
 import type { Session, Store, User } from "./store/types.js";
 
@@ -25,6 +26,8 @@ export interface AppContext {
   typing: TypingRelay;
   auth: AuthService;
   chats: ChatService;
+  /** Null when no AI provider is configured. */
+  catchUp: CatchUpService | null;
   /** Resolves the session from the cookie (or a Bearer header for API clients). */
   authenticate: (req: FastifyRequest) => Promise<{ user: User; session: Session } | null>;
   requireUser: (req: FastifyRequest, reply: FastifyReply) => Promise<void>;

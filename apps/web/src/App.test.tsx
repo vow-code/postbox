@@ -100,6 +100,32 @@ describe("two people chatting", () => {
   });
 });
 
+describe("catch me up", () => {
+  it("offers a summary when you open a chat with several new messages", async () => {
+    const tag = `c${Date.now().toString(36)}`;
+    const ashaToken = await signIn(`asha-${tag}@x.io`);
+    const chat = await (
+      await fetch("/api/chats", { method: "POST", headers: json(ashaToken), body: JSON.stringify({ emails: [`ravi-${tag}@x.io`] }) })
+    ).json();
+    for (const body of ["Dinner Friday?", "8pm at Nona's", "Can you book it?"]) {
+      await fetch(`/api/chats/${chat.id}/messages`, { method: "POST", headers: json(ashaToken), body: JSON.stringify({ body }) });
+    }
+
+    sessionCookie = await signIn(`ravi-${tag}@x.io`);
+    render(<App />);
+    fireEvent.change(await screen.findByLabelText("Username"), { target: { value: `ravi_${tag}` } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    fireEvent.click(await screen.findByRole("button", { name: new RegExp(`asha-${tag}`) }));
+
+    expect(await screen.findByText("3 new messages")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Catch me up" }));
+    // The test server has no AI key, so the offline stand-in answers, and says so.
+    expect(await screen.findByText(/3 messages from asha-/)).toBeTruthy();
+    expect(screen.getByText("Sample summary (no AI key on this server)")).toBeTruthy();
+    expect(screen.queryByText("3 new messages")).toBeNull();
+  });
+});
+
 describe("error boundary", () => {
   it("shows the error instead of a blank page", async () => {
     const { ErrorBoundary } = await import("./components/ErrorBoundary");

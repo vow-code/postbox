@@ -3,10 +3,13 @@ import { resolve } from "node:path";
 import fastifyCookie from "@fastify/cookie";
 import fastifyStatic from "@fastify/static";
 import fastifyWebsocket from "@fastify/websocket";
+import type { FeaturesDto } from "@postbox/shared";
 import Fastify, { type FastifyRequest, type FastifyServerOptions } from "fastify";
 import { SESSION_COOKIE, SessionService } from "./auth/sessions.js";
 import type { Config } from "./config.js";
 import type { AppContext } from "./context.js";
+import { createLlm } from "./ai/index.js";
+import type { LlmProvider } from "./ai/provider.js";
 import { HttpError } from "./errors.js";
 import { createMailer } from "./mail/index.js";
 import { ConsoleMailer, type Mailer } from "./mail/mailer.js";
@@ -19,6 +22,7 @@ import { meRoutes } from "./routes/me.js";
 import { realtimeRoutes } from "./routes/realtime.js";
 import { userRoutes } from "./routes/users.js";
 import { AuthService } from "./services/auth.js";
+import { CatchUpService } from "./services/catchup.js";
 import { ChatService } from "./services/chats.js";
 import { MemoryStore } from "./store/memory.js";
 import type { Store } from "./store/types.js";
@@ -30,6 +34,8 @@ export interface BuildOptions {
   logger?: FastifyServerOptions["logger"];
   /** How long someone stays "online" after their last connection drops (tests use 0). */
   presenceGraceMs?: number;
+  /** Overrides the AI provider from config (tests pass a fake). Null turns it off. */
+  llm?: LlmProvider | null;
 }
 
 export async function buildApp({
@@ -38,6 +44,7 @@ export async function buildApp({
   mailer,
   logger = true,
   presenceGraceMs = 5000,
+  llm,
 }: BuildOptions) {
   // Behind a host's proxy (Render, Railway) the client IP arrives in X-Forwarded-For.
   const app = Fastify({ logger, trustProxy: config.NODE_ENV === "production" });
@@ -45,6 +52,7 @@ export async function buildApp({
   const logError = (msg: string, err?: unknown) => app.log.error({ err }, msg);
   const sessions = new SessionService(store, config.JWT_SECRET, config.SESSION_TTL);
   const hub = new Hub();
+  const ai = llm === undefined ? createLlm(config) : llm;
   const presence = new PresenceService(store, hub, presenceGraceMs, logError);
   app.addHook("onClose", async () => presence.close());
   const secureCookies = config.NODE_ENV === "production";
@@ -83,6 +91,7 @@ export async function buildApp({
     typing: new TypingRelay(store, hub),
     auth: new AuthService(store, outbox, sessions, config.APP_URL, logError),
     chats: new ChatService(store, hub, { mailer: outbox, appUrl: config.APP_URL, log: logError }),
+    catchUp: ai ? new CatchUpService(store, ai, logError) : null,
     authenticate,
     async requireUser(req) {
       const auth = await authenticate(req);
@@ -120,6 +129,7 @@ export async function buildApp({
   await app.register(fastifyCookie);
   await app.register(fastifyWebsocket);
   app.get("/api/health", async () => ({ ok: true }));
+  app.get("/api/features", async (): Promise<FeaturesDto> => ({ catchUp: ai?.name ?? null }));
   await app.register(async (scope) => authRoutes(scope, ctx));
   await app.register(async (scope) => meRoutes(scope, ctx));
   await app.register(async (scope) => userRoutes(scope, ctx));

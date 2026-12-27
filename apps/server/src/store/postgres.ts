@@ -262,10 +262,12 @@ export class PostgresStore implements Store {
     return { message: existing!, created: false };
   }
 
-  async listMessages(chatId: string, opts: { before?: string; limit: number }) {
-    const where = opts.before
-      ? and(eq(messages.chatId, chatId), lt(messages.id, opts.before))
-      : eq(messages.chatId, chatId);
+  async listMessages(chatId: string, opts: { before?: string; after?: string; limit: number }) {
+    const where = and(
+      eq(messages.chatId, chatId),
+      opts.before ? lt(messages.id, opts.before) : undefined,
+      opts.after ? gt(messages.id, opts.after) : undefined,
+    );
     // Take the newest `limit` messages, then return them oldest first.
     const rows = await this.db.select().from(messages).where(where).orderBy(desc(messages.id)).limit(opts.limit);
     return rows.reverse();

@@ -54,6 +54,10 @@ Render's free plan blocks outgoing SMTP, so Gmail SMTP works on your computer bu
 - **Demo mode (no setup):** `DEMO_OUTBOX=true` and no `MAILER`. The sign-in page shows the code for whatever email you type. Good for showing the app on a call. Anyone can sign in as any email, so don't use it for real users.
 - **Real email with Brevo (free, 300 emails a day):** follow "Option C" in [EMAIL.md](EMAIL.md), then add `MAILER=brevo`, `BREVO_API_KEY` and `MAIL_FROM` on Render, and remove `DEMO_OUTBOX` (or set it to `false`).
 
+## AI summaries on Render
+
+"Catch me up" stays hidden until you add `ANTHROPIC_API_KEY` under Environment. See [AI.md](AI.md) for costs and options.
+
 ## Free plan behaviour
 
 The free service sleeps after about 15 minutes without visitors and takes up to a minute to wake. Open the link a minute before a demo.

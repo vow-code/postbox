@@ -218,10 +218,10 @@ export class MemoryStore implements Store {
     return { message, created: true };
   }
 
-  async listMessages(chatId: string, opts: { before?: string; limit: number }) {
+  async listMessages(chatId: string, opts: { before?: string; after?: string; limit: number }) {
     const list = this.messages.get(chatId) ?? [];
-    const older = opts.before ? list.filter((m) => m.id < opts.before!) : list;
-    return older.slice(-opts.limit);
+    const inRange = list.filter((m) => (!opts.before || m.id < opts.before) && (!opts.after || m.id > opts.after));
+    return inRange.slice(-opts.limit);
   }
 
   async lastMessage(chatId: string) {

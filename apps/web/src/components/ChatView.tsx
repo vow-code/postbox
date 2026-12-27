@@ -1,4 +1,4 @@
-import type { ChatDto, PresenceDto, UserDto } from "@postbox/shared";
+import type { CatchUpResponse, ChatDto, PresenceDto, UserDto } from "@postbox/shared";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { handleOf } from "../handle";
 import type { LocalMessage } from "../outbox";
@@ -15,6 +15,7 @@ export function ChatView({
   onSend,
   onRetry,
   onTyping = () => {},
+  catchUp,
 }: {
   chat: ChatDto;
   me: UserDto;
@@ -25,7 +26,23 @@ export function ChatView({
   onSend: (body: string) => void;
   onRetry: (message: LocalMessage) => void;
   onTyping?: () => void;
+  /** Present when the server has "Catch me up" switched on. */
+  catchUp?: { provider: string; unreadAtOpen: number; run: () => Promise<CatchUpResponse> };
 }) {
+  const [summary, setSummary] = useState<
+    { state: "loading" } | { state: "done"; result: CatchUpResponse } | { state: "error"; message: string } | null
+  >(null);
+  const [bannerHidden, setBannerHidden] = useState(false);
+  async function runCatchUp() {
+    if (!catchUp) return;
+    setBannerHidden(true);
+    setSummary({ state: "loading" });
+    try {
+      setSummary({ state: "done", result: await catchUp.run() });
+    } catch (e) {
+      setSummary({ state: "error", message: e instanceof Error ? e.message : "Couldn't catch you up." });
+    }
+  }
   const [draft, setDraft] = useState("");
   const lastTypingSent = useRef(0);
   // Re-render each minute so "last seen 5 min ago" stays true.
@@ -85,7 +102,14 @@ export function ChatView({
   return (
     <section className="chat">
       <header>
-        <h2>{chat.title}</h2>
+        <div className="row spread">
+          <h2>{chat.title}</h2>
+          {catchUp && (
+            <button className="link small" onClick={() => void runCatchUp()} disabled={summary?.state === "loading"}>
+              ✨ Catch me up
+            </button>
+          )}
+        </div>
         {status ? (
           <div className={`small ${typingNames.length ? "typing" : "muted"}`} aria-live="polite">
             {status}
@@ -98,6 +122,36 @@ export function ChatView({
           <div className="muted small">Not joined yet: {invited.map(handleOf).join(", ")}</div>
         )}
       </header>
+      {catchUp && !bannerHidden && !summary && catchUp.unreadAtOpen >= 3 && (
+        <div className="catchup-banner">
+          <span>{catchUp.unreadAtOpen} new messages</span>
+          <button onClick={() => void runCatchUp()}>Catch me up</button>
+          <button className="link" aria-label="Dismiss" onClick={() => setBannerHidden(true)}>
+            ×
+          </button>
+        </div>
+      )}
+      {summary && (
+        <div className="catchup" role="status">
+          <div className="row spread">
+            <strong className="small">
+              {summary.state === "loading"
+                ? "Reading what you missed…"
+                : catchUp?.provider === "fake"
+                  ? "Sample summary (no AI key on this server)"
+                  : "Summary by Claude"}
+            </strong>
+            <button className="link" aria-label="Close summary" onClick={() => setSummary(null)}>
+              ×
+            </button>
+          </div>
+          {summary.state === "done" && <div className="catchup-text">{summary.result.summary}</div>}
+          {summary.state === "error" && <div className="error small">{summary.message}</div>}
+          {summary.state === "done" && summary.result.messageCount > 0 && (
+            <div className="muted tiny">Covers {summary.result.messageCount} messages. AI can get things wrong.</div>
+          )}
+        </div>
+      )}
       <div className="messages">
         {messages.length === 0 && <p className="muted center">Say hello 👋</p>}
         {messages.map((m) => {

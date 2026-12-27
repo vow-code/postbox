@@ -100,6 +100,12 @@ export const SyncQuery = z.object({
 });
 export type SyncQuery = z.infer<typeof SyncQuery>;
 
+/** Ask for a summary of a chat since a message (usually your read marker when you opened it). */
+export const CatchUpBody = z.object({
+  since: z.string().min(1).max(64).optional(),
+});
+export type CatchUpBody = z.infer<typeof CatchUpBody>;
+
 /**
  * What a browser may send over the websocket. Messages still go over HTTP
  * (they need a response); the socket only carries short-lived signals.
@@ -153,6 +159,23 @@ export interface ReceiptDto {
   userId: string;
   deliveredUpTo: string | null;
   readUpTo: string | null;
+}
+
+export interface CatchUpResponse {
+  /** A few short lines, "- " bullets, written for you. */
+  summary: string;
+  /** How many messages it covers. 0 means there was nothing to summarise. */
+  messageCount: number;
+  /** Newest message the summary covers. */
+  upTo: string | null;
+  /** "claude" or "fake" (the offline stand-in), so the UI can say which. */
+  provider: string;
+}
+
+/** Which optional features this server has switched on. */
+export interface FeaturesDto {
+  /** Provider name for "Catch me up", or null when it's off. */
+  catchUp: string | null;
 }
 
 /** Whether someone you share a chat with has Postbox open, and when they last did. */

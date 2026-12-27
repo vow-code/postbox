@@ -56,6 +56,16 @@ function Messenger({
   // chatId -> userId -> time the "typing…" hint expires
   const [typing, setTyping] = useState<Record<string, Record<string, number>>>({});
   const realtime = useRef<Realtime | null>(null);
+  const [catchUpProvider, setCatchUpProvider] = useState<string | null>(null);
+  // Where the open chat stood when you opened it, before it got marked read.
+  const [opened, setOpened] = useState<{ chatId: string; since: string | null; unread: number } | null>(null);
+
+  useEffect(() => {
+    api
+      .features()
+      .then((f) => setCatchUpProvider(f.catchUp))
+      .catch(() => {});
+  }, []);
 
   // Values the realtime handlers read without re-subscribing.
   const activeRef = useRef<string | null>(null);
@@ -217,6 +227,19 @@ function Messenger({
     };
   }, [me.id, onMeChanged, onSignedOut, upsertChat]);
 
+  // Snapshot the read marker on open (declared before the effect that marks it read).
+  useEffect(() => {
+    if (!activeId) {
+      setOpened(null);
+      return;
+    }
+    const chat = chats.find((c) => c.id === activeId);
+    const mine = chat?.receipts.find((r) => r.userId === me.id);
+    setOpened({ chatId: activeId, since: mine?.readUpTo ?? null, unread: chat?.unreadCount ?? 0 });
+    // Only on opening; later changes to the chat list shouldn't move it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeId]);
+
   // Load history when a chat is opened for the first time.
   useEffect(() => {
     if (!activeId || loaded.current.has(activeId)) return;
@@ -336,7 +359,18 @@ function Messenger({
         ) : active ? (
           <ErrorBoundary title="This chat couldn't be shown" resetKey={active.id}>
             <ChatView
+              key={active.id}
               chat={active}
+              catchUp={
+                catchUpProvider
+                  ? {
+                      provider: catchUpProvider,
+                      unreadAtOpen: opened?.chatId === active.id ? opened.unread : 0,
+                      run: () =>
+                        api.catchUp(active.id, (opened?.chatId === active.id ? opened.since : null) ?? undefined),
+                    }
+                  : undefined
+              }
               me={me}
               messages={messages[active.id] ?? []}
               presence={presence}

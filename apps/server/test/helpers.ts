@@ -1,5 +1,6 @@
 import type { AuthResponse } from "@postbox/shared";
 import { sql } from "drizzle-orm";
+import type { LlmProvider } from "../src/ai/provider.js";
 import { buildApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import { openDatabase } from "../src/db/index.js";
@@ -27,11 +28,14 @@ async function makeStore(kind: StoreKind): Promise<{ store: Store; close: () => 
   return { store: new PostgresStore(handle.db), close: handle.close };
 }
 
-export async function makeApp(kind: StoreKind = "memory", { presenceGraceMs = 0 }: { presenceGraceMs?: number } = {}) {
+export async function makeApp(
+  kind: StoreKind = "memory",
+  { presenceGraceMs = 0, llm }: { presenceGraceMs?: number; llm?: LlmProvider | null } = {},
+) {
   const mailer = new ConsoleMailer(() => {});
   const config = loadConfig({ NODE_ENV: "test", JWT_SECRET: "test-secret-at-least-16-chars" });
   const { store, close } = await makeStore(kind);
-  const { app, ctx } = await buildApp({ config, mailer, store, logger: false, presenceGraceMs });
+  const { app, ctx } = await buildApp({ config, mailer, store, logger: false, presenceGraceMs, llm });
   app.addHook("onClose", close);
   return { app, ctx, mailer };
 }

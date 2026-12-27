@@ -26,4 +26,7 @@ services:
         sync: false
       - key: DEMO_OUTBOX
         value: "true"
+      # "Catch me up" needs a Claude API key (see docs/AI.md); without one the button is hidden.
+      - key: ANTHROPIC_API_KEY
+        sync: false
 

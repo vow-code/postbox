@@ -2,7 +2,9 @@ import type {
   AuthResponse,
   ChatDto,
   MessageDto,
+  CatchUpResponse,
   ClientEvent,
+  FeaturesDto,
   OutboxEntry,
   PresenceDto,
   ReceiptDto,
@@ -59,6 +61,9 @@ export const api = {
   receipts: (chatId: string, upTo: { deliveredUpTo?: string; readUpTo?: string }) =>
     call<ReceiptDto>("POST", `/api/chats/${chatId}/receipts`, upTo),
   presence: () => call<PresenceDto[]>("GET", "/api/presence"),
+  features: () => call<FeaturesDto>("GET", "/api/features"),
+  catchUp: (chatId: string, since?: string) =>
+    call<CatchUpResponse>("POST", `/api/chats/${chatId}/catch-up`, since ? { since } : {}),
   outbox: () => call<OutboxEntry[]>("GET", "/api/dev/outbox"),
 };
 

@@ -1,4 +1,6 @@
 import {
+  CatchUpBody,
+  type CatchUpResponse,
   CreateChatBody,
   ListMessagesQuery,
   ReceiptBody,
@@ -52,5 +54,12 @@ export async function chatRoutes(app: FastifyInstance, ctx: AppContext) {
   app.get("/api/sync", auth, async (req): Promise<SyncResponse> => {
     const { since, limit } = parse(SyncQuery, req.query);
     return ctx.chats.sync(req.user!, since, limit);
+  });
+
+  /** "Catch me up": an AI summary of what you missed in a chat. */
+  app.post<{ Params: { id: string } }>("/api/chats/:id/catch-up", auth, async (req): Promise<CatchUpResponse> => {
+    if (!ctx.catchUp) throw new HttpError(404, "Catch me up isn't switched on for this server.");
+    const { since } = parse(CatchUpBody, req.body ?? {});
+    return ctx.catchUp.catchUp(req.user!, req.params.id, since);
   });
 }

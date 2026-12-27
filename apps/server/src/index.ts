@@ -5,8 +5,11 @@ import { PostgresStore } from "./store/postgres.js";
 
 const config = loadConfig();
 const database = await openDatabase({ databaseUrl: config.DATABASE_URL || undefined, pgliteDir: config.PGLITE_DIR });
-const { app } = await buildApp({ config, store: new PostgresStore(database.db) });
+const { app, ctx } = await buildApp({ config, store: new PostgresStore(database.db) });
 app.log.info(`database: ${database.kind}`);
+app.log.info(
+  `catch me up: ${ctx.catchUp ? (config.AI_PROVIDER === "fake" || !config.ANTHROPIC_API_KEY ? "fake summaries (no AI key set)" : `Claude (${config.AI_MODEL})`) : "off"}`,
+);
 app.log.info(`email: ${config.MAILER}${config.MAILER === "console" ? " (printed here, not sent)" : ""}`);
 if (config.NODE_ENV === "production" && config.MAILER === "console") {
   app.log.warn(

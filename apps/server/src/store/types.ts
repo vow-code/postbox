@@ -116,6 +116,6 @@ export interface Store {
    */
   addMessage(message: Message): Promise<{ message: Message; created: boolean }>;
   /** Newest first is NOT returned: result is oldest to newest, at most `limit`. */
-  listMessages(chatId: string, opts: { before?: string; limit: number }): Promise<Message[]>;
+  listMessages(chatId: string, opts: { before?: string; after?: string; limit: number }): Promise<Message[]>;
   lastMessage(chatId: string): Promise<Message | null>;
 }

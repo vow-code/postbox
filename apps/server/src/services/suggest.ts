@@ -2,6 +2,8 @@ import type { SuggestRepliesResponse } from "@postbox/shared";
 import { z } from "zod";
 import { RateLimiter } from "../auth/rate-limit.js";
 import { HttpError } from "../errors.js";
+import { guardOutput } from "../ai/guard.js";
+import { LlmBudgetExceeded } from "../ai/metered.js";
 import { type LlmProvider, LlmUnavailable } from "../ai/provider.js";
 import type { Store, User } from "../store/types.js";
 import { buildTranscript } from "./transcript.js";
@@ -74,12 +76,17 @@ export class SuggestService {
       const result = await this.llm.complete({ system: SUGGEST_SYSTEM, prompt, maxTokens: 2000, jsonSchema: SCHEMA });
       const parsed = Answer.safeParse(JSON.parse(result.text));
       if (!parsed.success) throw new LlmUnavailable("The assistant's suggestions didn't come back in the right shape.");
-      const response = { suggestions: cleanReplies(parsed.data.replies), provider: this.llm.name };
+      const safe = parsed.data.replies.flatMap((reply) => {
+        const checked = guardOutput(reply, { source: prompt, instructions: SUGGEST_SYSTEM, maxChars: MAX_REPLY });
+        return checked.ok && checked.linksRemoved === 0 ? [checked.text] : [];
+      });
+      const response = { suggestions: cleanReplies(safe), provider: this.llm.name };
       this.cache.set(key, response);
       if (this.cache.size > 1000) this.cache.delete(this.cache.keys().next().value!);
       return response;
     } catch (err) {
       if (err instanceof LlmUnavailable) throw new HttpError(422, err.message);
+      if (err instanceof LlmBudgetExceeded) throw new HttpError(503, err.message);
       if (err instanceof SyntaxError) throw new HttpError(422, "The assistant's suggestions didn't come back in the right shape.");
       this.log("suggested replies failed", err);
       throw new HttpError(502, "The assistant couldn't be reached. Try again in a moment.");

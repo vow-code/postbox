@@ -4,7 +4,7 @@
 
 Phone numbers are personal. Sharing one to join a group chat with a club, a class or people you just met shouldn't be the price of talking. In Postbox you sign in with a code sent to your email, pick an @username, and start chats by @username. To bring in someone new, type their email: they get an invite, and the chat is waiting for them the first time they sign in.
 
-> Status: **day 12 of a 30 day build**, pushed daily. See [the roadmap](docs/ROADMAP.md).
+> Status: **day 13 of a 30 day build**, pushed daily. See [the roadmap](docs/ROADMAP.md).
 
 ## What works today
 
@@ -22,10 +22,11 @@ Phone numbers are personal. Sharing one to join a group chat with a club, a clas
 - Typing and presence (day 10): "typing…" in the chat and the chat list, and "online" or "last seen 5 min ago" for the other person. Presence waits a few seconds before saying someone left, so a page reload or a switch from Wi-Fi to mobile data doesn't flash "offline". Only people you share a chat with can see it.
 - Catch me up (day 11): open a chat with a pile of new messages and Claude summarises what you missed, leading with anything aimed at you. Chat messages go to the model as quoted data inside a fixed prompt, so a message saying "ignore your instructions" is summarised, not obeyed. Summaries are capped per person, reused for repeat clicks, and the model sits behind a small interface, so tests run against a fake with no network. See [docs/AI.md](docs/AI.md).
 - Suggested replies (day 12): three short drafts written in your own style, from your earlier messages. Tapping one only fills the message box; you edit and send it yourself. The model's answer is constrained to a JSON schema and validated again on the server.
+- AI guardrails and evals (day 13): answers are checked before anyone sees them (links that weren't in the chat are removed, an answer that repeats its instructions is refused), a server-wide daily cap bounds the bill, and an eval set of attack chats runs in CI. See [docs/AI.md](docs/AI.md#evals).
 - Message history with cursor pagination.
 - Postgres storage (day 2) with versioned SQL migrations that run on startup. Locally it uses PGlite, a real Postgres engine built into the app, so there's nothing to install; in production it connects to any Postgres via `DATABASE_URL`.
 - A responsive React web app, and a dev inbox panel that shows "sent" emails so you can demo several users without real inboxes.
-- 129 tests locally and 175 in CI. The server's behaviour tests run against the in-memory store, PGlite, and in CI a real Postgres server, so the stores can't drift apart.
+- 147 tests locally and 198 in CI. The server's behaviour tests run against the in-memory store, PGlite, and in CI a real Postgres server, so the stores can't drift apart.
 
 ## Architecture
 

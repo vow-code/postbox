@@ -31,6 +31,8 @@ const EnvSchema = z.object({
   AI_MODEL: z.string().default("claude-opus-5-6"),
   /** How hard the model thinks. Summaries are easy, so low keeps them fast and cheap. */
   AI_EFFORT: z.enum(["low", "medium", "high", "xhigh", "max"]).default("low"),
+  /** Most AI requests the whole server makes in a day (UTC), across all users. */
+  AI_DAILY_LIMIT: z.coerce.number().int().min(0).default(500),
   /** Folder with the built web app; served by the API when it exists. */
   WEB_DIST: z.string().optional(),
   /**

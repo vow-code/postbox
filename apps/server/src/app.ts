@@ -9,6 +9,7 @@ import { SESSION_COOKIE, SessionService } from "./auth/sessions.js";
 import type { Config } from "./config.js";
 import type { AppContext } from "./context.js";
 import { createLlm } from "./ai/index.js";
+import { MeteredProvider } from "./ai/metered.js";
 import type { LlmProvider } from "./ai/provider.js";
 import { HttpError } from "./errors.js";
 import { createMailer } from "./mail/index.js";
@@ -53,7 +54,8 @@ export async function buildApp({
   const logError = (msg: string, err?: unknown) => app.log.error({ err }, msg);
   const sessions = new SessionService(store, config.JWT_SECRET, config.SESSION_TTL);
   const hub = new Hub();
-  const ai = llm === undefined ? createLlm(config) : llm;
+  const chosen = llm === undefined ? createLlm(config) : llm;
+  const ai = chosen ? new MeteredProvider(chosen, config.AI_DAILY_LIMIT, (line) => app.log.info(line)) : null;
   const presence = new PresenceService(store, hub, presenceGraceMs, logError);
   app.addHook("onClose", async () => presence.close());
   const secureCookies = config.NODE_ENV === "production";

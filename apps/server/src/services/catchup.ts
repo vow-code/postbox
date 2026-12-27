@@ -1,6 +1,8 @@
 import type { CatchUpResponse } from "@postbox/shared";
 import { RateLimiter } from "../auth/rate-limit.js";
 import { HttpError } from "../errors.js";
+import { guardOutput } from "../ai/guard.js";
+import { LlmBudgetExceeded } from "../ai/metered.js";
 import { type LlmProvider, LlmUnavailable } from "../ai/provider.js";
 import type { Store, User } from "../store/types.js";
 import { buildTranscript } from "./transcript.js";
@@ -62,8 +64,13 @@ export class CatchUpService {
     const prompt = await buildTranscript(this.store, me, chat.name, messages, MAX_CHARS);
     try {
       const result = await this.llm.complete({ system: CATCH_UP_SYSTEM, prompt, maxTokens: 2000 });
+      const checked = guardOutput(result.text, { source: prompt, instructions: CATCH_UP_SYSTEM, maxChars: 1500 });
+      if (!checked.ok) {
+        this.log(`catch-up answer blocked: ${checked.reason}`);
+        throw new LlmUnavailable("The summary didn't pass Postbox's safety checks, so it wasn't shown.");
+      }
       const response: CatchUpResponse = {
-        summary: result.text,
+        summary: checked.text,
         messageCount: messages.length,
         upTo,
         provider: this.llm.name,
@@ -73,6 +80,7 @@ export class CatchUpService {
       return response;
     } catch (err) {
       if (err instanceof LlmUnavailable) throw new HttpError(422, err.message);
+      if (err instanceof LlmBudgetExceeded) throw new HttpError(503, err.message);
       this.log("catch-up failed", err);
       throw new HttpError(502, "The assistant couldn't be reached. Try again in a moment.");
     }

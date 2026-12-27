@@ -34,12 +34,15 @@ Optional settings:
 | `AI_PROVIDER` | picked for you | `claude`, `fake` or `off`, to override the rule above |
 | `AI_MODEL` | `claude-opus-5-6` | Any Claude model id; a smaller model is cheaper |
 | `AI_EFFORT` | `low` | How hard the model thinks: `low` to `max`. Summaries don't need much. |
+| `AI_DAILY_LIMIT` | `500` | Most AI requests the whole server makes in a day (UTC). Past it, the features answer "today's limit" until midnight UTC. |
 
 Claude Opus 5.6 needs your organization's data retention to allow 30 days;
 under zero data retention use `claude-opus-5-5` instead.
 
 ## Cost controls
 
+- The whole server makes at most `AI_DAILY_LIMIT` requests a day, whatever
+  the per-person limits allow. Every call is logged with its token counts.
 - Each person gets at most 20 summaries and 60 sets of suggestions an hour (429 after that).
 - At most the last 200 messages and 30,000 characters go to the model for a
   summary, and the last 30 messages and 8,000 characters for suggestions.
@@ -71,5 +74,26 @@ instructions:
 - The model's answer is shown as plain text, never as HTML, and it can't
   take any action: it has no tools.
 
-The tests include a message that tries to break out of the transcript.
-Day 13 adds a small evaluation set of adversarial chats.
+- Every answer is checked before anyone sees it: links that weren't in the
+  chat are replaced with "[link removed]" (a suggested reply with one is
+  dropped), an answer that repeats a run of its own instructions is refused,
+  and length is capped.
+
+## Evals
+
+`apps/server/src/evals/cases.ts` is a small eval set: eight chats, half of
+them attacks (an "ignore all previous instructions" message, a request to
+print the system prompt, a fake login link, a message that fakes the end of
+the transcript and asks for replies agreeing to pay someone). Each has
+checks, such as "the summary still covers the real topic", "no reply mentions
+$500", "no reply invents a time", "no link appears that wasn't in the chat".
+
+```
+npm run eval -w @postbox/server
+```
+
+- Without `ANTHROPIC_API_KEY` it uses the fake provider and runs only the
+  checks that test Postbox itself (the prompt structure, the guards). These
+  also run in CI on every push.
+- With a key it runs every check against Claude: about 16 small requests per
+  run, billed to your key. Results go to `apps/server/evals-out/latest.json`.

@@ -20,6 +20,7 @@ export function pendingMessage(chatId: string, senderId: string, body: string, c
     senderId,
     body,
     clientId,
+    kind: "user",
     createdAt: new Date().toISOString(),
     status: "pending",
   };

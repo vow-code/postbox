@@ -50,6 +50,13 @@
       "when": 1798371622220,
       "tag": "0006_email_digest",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798372509895,
+      "tag": "0007_group_admin",
+      "breakpoints": true
     }
   ]
 }

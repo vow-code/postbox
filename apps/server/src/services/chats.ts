@@ -16,8 +16,11 @@ export function toMessageDto(m: Message): MessageDto {
     body: m.body,
     createdAt: m.createdAt.toISOString(),
     clientId: m.clientId,
+    kind: m.kind,
   };
 }
+
+export type Recipient = { username: string } | { email: string };
 
 export interface InviteOptions {
   mailer: Mailer;
@@ -49,20 +52,11 @@ export class ChatService {
    */
   async createChat(
     me: User,
-    recipients: Array<{ username: string } | { email: string }>,
+    recipients: Recipient[],
     name?: string,
   ): Promise<{ chat: ChatDto; created: boolean }> {
     if (!this.chatsByUser.take(me.id)) throw new HttpError(429, "That's a lot of new chats. Try again later.");
-    const found = await Promise.all(
-      recipients.map(async (r) => {
-        if ("email" in r) return this.store.upsertUserByEmail(r.email);
-        const user = await this.store.findUserByUsername(r.username);
-        if (!user) throw new HttpError(404, `No one on Postbox is called @${r.username}.`);
-        return user;
-      }),
-    );
-    const byId = new Map(found.filter((u) => u.id !== me.id).map((u) => [u.id, u]));
-    const users = [...byId.values()];
+    const users = await this.resolve(me, recipients);
     if (users.length === 0) throw new HttpError(400, "Add at least one person other than yourself.");
     const memberIds = [me.id, ...users.map((u) => u.id)];
     const isDirect = users.length === 1 && !name;
@@ -86,6 +80,19 @@ export class ChatService {
     );
     await this.sendInvites(me, users, name);
     return { chat: await this.announce(chat, memberIds, me.id), created: true };
+  }
+
+  /** @usernames and emails to users (emails with no account get an invited user), without me or repeats. */
+  private async resolve(me: User, recipients: Recipient[]): Promise<User[]> {
+    const found = await Promise.all(
+      recipients.map(async (r) => {
+        if ("email" in r) return this.store.upsertUserByEmail(r.email);
+        const user = await this.store.findUserByUsername(r.username);
+        if (!user) throw new HttpError(404, `No one on Postbox is called @${r.username}.`);
+        return user;
+      }),
+    );
+    return [...new Map(found.filter((u) => u.id !== me.id).map((u) => [u.id, u])).values()];
   }
 
   /**
@@ -142,6 +149,7 @@ export class ChatService {
       senderId: me.id,
       body,
       clientId: clientId ?? null,
+      kind: "user",
       createdAt: new Date(),
     });
     if (message.chatId !== chatId) throw new HttpError(409, "That message id was already used in another chat.");
@@ -197,6 +205,111 @@ export class ChatService {
     return members;
   }
 
+  // ---- Group admin (day 21) ----
+
+  /** The group and its roster, if `me` is in it (and an admin, when asked). */
+  private async group(me: User, chatId: string, needAdmin: boolean) {
+    const chat = await this.store.findChatById(chatId);
+    const roster = chat ? await this.store.listMembers(chatId) : [];
+    const mine = roster.find((m) => m.userId === me.id);
+    if (!chat || !mine) throw new HttpError(404, "Chat not found.");
+    if (chat.kind !== "group") throw new HttpError(400, "Only groups have members to manage.");
+    if (needAdmin && mine.role !== "admin") throw new HttpError(403, "Only group admins can do that.");
+    return { chat, roster };
+  }
+
+  /** Saves a "system" message describing what happened, and delivers it. */
+  private async systemMessage(chat: Chat, actor: User, body: string, to: string[]) {
+    const { message } = await this.store.addMessage({
+      id: newId("msg"),
+      chatId: chat.id,
+      senderId: actor.id,
+      body,
+      clientId: null,
+      kind: "system",
+      createdAt: new Date(),
+    });
+    this.hub.sendTo(to, { type: "message.created", message: toMessageDto(message) });
+  }
+
+  /** Sends each member their own view of the chat. */
+  private async broadcastChat(chat: Chat, memberIds: string[], type: "chat.updated" | "chat.created" = "chat.updated") {
+    for (const id of memberIds) this.hub.sendTo([id], { type, chat: await this.toChatDto(chat, id) });
+  }
+
+  private names(users: User[]) {
+    const n = users.map((u) => u.displayName);
+    return n.length <= 2 ? n.join(" and ") : `${n.slice(0, -1).join(", ")} and ${n.at(-1)}`;
+  }
+
+  async addPeople(me: User, chatId: string, recipients: Recipient[]): Promise<ChatDto> {
+    const { chat, roster } = await this.group(me, chatId, true);
+    const users = await this.resolve(me, recipients);
+    const addedIds = new Set(await this.store.addMembers(chatId, users.map((u) => u.id)));
+    const added = users.filter((u) => addedIds.has(u.id));
+    if (!added.length) return this.toChatDto(chat, me.id);
+    await this.sendInvites(me, added, chat.name);
+    const before = roster.map((m) => m.userId);
+    await this.broadcastChat(chat, before);
+    await this.broadcastChat(chat, [...addedIds], "chat.created");
+    await this.systemMessage(chat, me, `${me.displayName} added ${this.names(added)}`, [...before, ...addedIds]);
+    return this.toChatDto(chat, me.id);
+  }
+
+  async removePerson(me: User, chatId: string, userId: string): Promise<ChatDto> {
+    if (userId === me.id) throw new HttpError(400, "To leave the group, use Leave.");
+    const { chat, roster } = await this.group(me, chatId, true);
+    if (!roster.some((m) => m.userId === userId)) throw new HttpError(404, "That person isn't in this group.");
+    const target = await this.store.findUserById(userId);
+    await this.store.removeMember(chatId, userId);
+    this.hub.sendTo([userId], { type: "chat.removed", chatId });
+    const remaining = roster.map((m) => m.userId).filter((id) => id !== userId);
+    await this.broadcastChat(chat, remaining);
+    await this.systemMessage(chat, me, `${me.displayName} removed ${target?.displayName ?? "someone"}`, remaining);
+    return this.toChatDto(chat, me.id);
+  }
+
+  async leave(me: User, chatId: string): Promise<void> {
+    const { chat, roster } = await this.group(me, chatId, false);
+    await this.store.removeMember(chatId, me.id);
+    const remaining = roster.filter((m) => m.userId !== me.id);
+    // A group never ends up without an admin: the longest-standing member takes over.
+    if (remaining.length && !remaining.some((m) => m.role === "admin")) {
+      await this.store.setRole(chatId, remaining[0]!.userId, "admin");
+    }
+    this.hub.sendTo([me.id], { type: "chat.removed", chatId }); // my other devices
+    const ids = remaining.map((m) => m.userId);
+    await this.broadcastChat(chat, ids);
+    await this.systemMessage(chat, me, `${me.displayName} left`, ids);
+  }
+
+  async rename(me: User, chatId: string, name: string): Promise<ChatDto> {
+    const { chat, roster } = await this.group(me, chatId, true);
+    if (chat.name === name) return this.toChatDto(chat, me.id);
+    const renamed = await this.store.renameChat(chatId, name);
+    const ids = roster.map((m) => m.userId);
+    await this.broadcastChat(renamed, ids);
+    await this.systemMessage(renamed, me, `${me.displayName} renamed the group to "${name}"`, ids);
+    return this.toChatDto(renamed, me.id);
+  }
+
+  async setRole(me: User, chatId: string, userId: string, role: "admin" | "member"): Promise<ChatDto> {
+    const { chat, roster } = await this.group(me, chatId, true);
+    const target = roster.find((m) => m.userId === userId);
+    if (!target) throw new HttpError(404, "That person isn't in this group.");
+    if (target.role === role) return this.toChatDto(chat, me.id);
+    if (role === "member" && roster.filter((m) => m.role === "admin").length === 1) {
+      throw new HttpError(400, "A group needs at least one admin. Make someone else an admin first.");
+    }
+    await this.store.setRole(chatId, userId, role);
+    const user = await this.store.findUserById(userId);
+    const ids = roster.map((m) => m.userId);
+    await this.broadcastChat(chat, ids);
+    const who = userId === me.id ? "themselves" : (user?.displayName ?? "someone");
+    await this.systemMessage(chat, me, role === "admin" ? `${me.displayName} made ${who} an admin` : `${me.displayName} removed ${who} as admin`, ids);
+    return this.toChatDto(chat, me.id);
+  }
+
   private async announce(chat: Chat, memberIds: string[], viewerId: string): Promise<ChatDto> {
     for (const id of memberIds) {
       this.hub.sendTo([id], { type: "chat.created", chat: await this.toChatDto(chat, id) });
@@ -205,10 +318,9 @@ export class ChatService {
   }
 
   private async toChatDto(chat: Chat, viewerId: string): Promise<ChatDto> {
-    const memberIds = await this.store.listMemberIds(chat.id);
-    const members = (await Promise.all(memberIds.map((id) => this.store.findUserById(id)))).filter(
-      (u): u is User => Boolean(u),
-    );
+    const roster = await this.store.listMembers(chat.id);
+    const byId = new Map((await this.store.findUsersByIds(roster.map((m) => m.userId))).map((u) => [u.id, u]));
+    const members = roster.map((m) => byId.get(m.userId)).filter((u): u is User => Boolean(u));
     const last = await this.store.lastMessage(chat.id);
     const receipts = await this.store.listReceipts(chat.id);
     const other = members.find((m) => m.id !== viewerId);
@@ -222,6 +334,7 @@ export class ChatService {
       createdAt: chat.createdAt.toISOString(),
       receipts,
       unreadCount: await this.store.countUnread(chat.id, viewerId, receipts.find((r) => r.userId === viewerId)?.readUpTo ?? null),
+      admins: chat.kind === "group" ? roster.filter((m) => m.role === "admin").map((m) => m.userId) : [],
     };
   }
 }

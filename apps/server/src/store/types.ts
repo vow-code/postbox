@@ -34,6 +34,7 @@ export interface Message {
   senderId: string;
   body: string;
   clientId: string | null;
+  kind: "user" | "system";
   createdAt: Date;
 }
 
@@ -108,11 +109,19 @@ export interface Store {
   deleteLoginCode(email: string): Promise<void>;
 
   // chats
+  /** Creates a chat; its creator is its first admin. */
   createChat(chat: Chat, memberIds: string[]): Promise<Chat>;
   findDirectChat(directKey: string): Promise<Chat | null>;
   findChatById(id: string): Promise<Chat | null>;
   listChatsForUser(userId: string): Promise<Chat[]>;
   listMemberIds(chatId: string): Promise<string[]>;
+  /** Members with their roles, in the order they joined. */
+  listMembers(chatId: string): Promise<Array<{ userId: string; role: "admin" | "member" }>>;
+  /** Adds people (already-members are skipped). Returns the ids actually added. */
+  addMembers(chatId: string, userIds: string[]): Promise<string[]>;
+  removeMember(chatId: string, userId: string): Promise<void>;
+  setRole(chatId: string, userId: string, role: "admin" | "member"): Promise<void>;
+  renameChat(chatId: string, name: string): Promise<Chat>;
   isMember(chatId: string, userId: string): Promise<boolean>;
 
   // receipts

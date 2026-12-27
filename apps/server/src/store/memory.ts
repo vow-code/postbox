@@ -8,6 +8,7 @@ export class MemoryStore implements Store {
   private codes = new Map<string, LoginCode>();
   private chats = new Map<string, Chat>();
   private members = new Map<string, Set<string>>(); // chatId -> userIds
+  private admins = new Map<string, Set<string>>(); // chatId -> admin userIds
   private chatsByUser = new Map<string, Set<string>>(); // userId -> chatIds
   private messages = new Map<string, Message[]>(); // chatId -> messages, oldest first
   private sessions = new Map<string, Session>();
@@ -182,12 +183,56 @@ export class MemoryStore implements Store {
   async createChat(chat: Chat, memberIds: string[]) {
     this.chats.set(chat.id, chat);
     this.members.set(chat.id, new Set(memberIds));
+    this.admins.set(chat.id, new Set([chat.createdBy]));
     this.messages.set(chat.id, []);
     for (const userId of memberIds) {
       let set = this.chatsByUser.get(userId);
       if (!set) this.chatsByUser.set(userId, (set = new Set()));
       set.add(chat.id);
     }
+    return chat;
+  }
+
+  async listMembers(chatId: string) {
+    const admins = this.admins.get(chatId) ?? new Set();
+    return [...(this.members.get(chatId) ?? [])].map((userId) => ({
+      userId,
+      role: (admins.has(userId) ? "admin" : "member") as "admin" | "member",
+    }));
+  }
+
+  async addMembers(chatId: string, userIds: string[]) {
+    const members = this.members.get(chatId);
+    if (!members) throw new Error(`No chat ${chatId}`);
+    const added = userIds.filter((id) => !members.has(id));
+    for (const userId of added) {
+      members.add(userId);
+      let set = this.chatsByUser.get(userId);
+      if (!set) this.chatsByUser.set(userId, (set = new Set()));
+      set.add(chatId);
+    }
+    return added;
+  }
+
+  async removeMember(chatId: string, userId: string) {
+    this.members.get(chatId)?.delete(userId);
+    this.admins.get(chatId)?.delete(userId);
+    this.chatsByUser.get(userId)?.delete(chatId);
+    this.receipts.get(chatId)?.delete(userId);
+  }
+
+  async setRole(chatId: string, userId: string, role: "admin" | "member") {
+    if (!this.members.get(chatId)?.has(userId)) return;
+    let set = this.admins.get(chatId);
+    if (!set) this.admins.set(chatId, (set = new Set()));
+    if (role === "admin") set.add(userId);
+    else set.delete(userId);
+  }
+
+  async renameChat(chatId: string, name: string) {
+    const chat = this.chats.get(chatId);
+    if (!chat) throw new Error(`No chat ${chatId}`);
+    chat.name = name;
     return chat;
   }
 

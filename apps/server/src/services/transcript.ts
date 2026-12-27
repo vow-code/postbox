@@ -22,7 +22,10 @@ export async function buildTranscript(
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i]!;
     const time = m.createdAt.toISOString().slice(11, 16);
-    const line = `[${time}] ${neutralise(nameOf.get(m.senderId) ?? "Someone")}: ${neutralise(m.body).replace(/\n/g, " ")}`;
+    const line =
+      m.kind === "system"
+        ? `[${time}] (group event) ${neutralise(m.body)}`
+        : `[${time}] ${neutralise(nameOf.get(m.senderId) ?? "Someone")}: ${neutralise(m.body).replace(/\n/g, " ")}`;
     if (size + line.length > maxChars) break;
     size += line.length + 1;
     lines.push(line);

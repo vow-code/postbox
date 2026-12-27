@@ -63,6 +63,8 @@ export const chatMembers = pgTable(
      */
     deliveredUpTo: text("delivered_up_to"),
     readUpTo: text("read_up_to"),
+    /** Group admins can add and remove people, rename the group and make others admins. */
+    role: text("role", { enum: ["admin", "member"] }).notNull().default("member"),
   },
   (t) => [primaryKey({ columns: [t.chatId, t.userId] }), index("chat_members_user_idx").on(t.userId)],
 );
@@ -80,6 +82,8 @@ export const messages = pgTable(
     body: text("body").notNull(),
     /** Client-made id that makes sends idempotent: one message per sender and clientId. */
     clientId: text("client_id"),
+    /** "system" rows record group events; the sender is whoever caused it. */
+    kind: text("kind", { enum: ["user", "system"] }).notNull().default("user"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

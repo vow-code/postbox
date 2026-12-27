@@ -1,4 +1,7 @@
 import {
+  AddMembersBody,
+  RenameChatBody,
+  SetRoleBody,
   CatchUpBody,
   type CatchUpResponse,
   CreateChatBody,
@@ -14,6 +17,7 @@ import type { FastifyInstance } from "fastify";
 import type { AppContext } from "../context.js";
 import { HttpError } from "../errors.js";
 import { parse } from "../validate.js";
+import type { Recipient } from "../services/chats.js";
 
 export async function chatRoutes(app: FastifyInstance, ctx: AppContext) {
   const auth = { preHandler: ctx.requireUser };
@@ -69,5 +73,40 @@ export async function chatRoutes(app: FastifyInstance, ctx: AppContext) {
   app.post<{ Params: { id: string } }>("/api/chats/:id/suggest-replies", auth, async (req): Promise<SuggestRepliesResponse> => {
     if (!ctx.suggest) throw new HttpError(404, "Suggested replies aren't switched on for this server.");
     return ctx.suggest.suggest(req.user!, req.params.id);
+  });
+
+  // ---- Group admin ----
+  type P = { Params: { id: string; userId?: string } };
+
+  /** Add people by @username or email (admins). */
+  app.post<P>("/api/chats/:id/members", auth, async (req) => {
+    const { to } = parse(AddMembersBody, req.body);
+    const recipients = to.map(parseRecipient);
+    const bad = recipients.find((r) => "error" in r);
+    if (bad && "error" in bad) throw new HttpError(400, bad.error);
+    return ctx.chats.addPeople(req.user!, req.params.id, recipients as Recipient[]);
+  });
+
+  /** Remove someone (admins). */
+  app.delete<P>("/api/chats/:id/members/:userId", auth, async (req) =>
+    ctx.chats.removePerson(req.user!, req.params.id, req.params.userId!),
+  );
+
+  /** Make someone an admin, or not (admins). */
+  app.put<P>("/api/chats/:id/members/:userId/role", auth, async (req) => {
+    const { role } = parse(SetRoleBody, req.body);
+    return ctx.chats.setRole(req.user!, req.params.id, req.params.userId!, role);
+  });
+
+  /** Rename the group (admins). */
+  app.patch<P>("/api/chats/:id", auth, async (req) => {
+    const { name } = parse(RenameChatBody, req.body);
+    return ctx.chats.rename(req.user!, req.params.id, name);
+  });
+
+  /** Leave the group. */
+  app.post<P>("/api/chats/:id/leave", auth, async (req, reply) => {
+    await ctx.chats.leave(req.user!, req.params.id);
+    return reply.code(204).send();
   });
 }

@@ -60,6 +60,12 @@ export const api = {
     call<MessageDto[]>("GET", `/api/chats/${chatId}/messages${before ? `?before=${before}` : ""}`),
   send: (chatId: string, body: string, clientId: string) =>
     call<MessageDto>("POST", `/api/chats/${chatId}/messages`, { body, clientId }),
+  addMembers: (chatId: string, to: string[]) => call<ChatDto>("POST", `/api/chats/${chatId}/members`, { to }),
+  removeMember: (chatId: string, userId: string) => call<ChatDto>("DELETE", `/api/chats/${chatId}/members/${userId}`),
+  setRole: (chatId: string, userId: string, role: "admin" | "member") =>
+    call<ChatDto>("PUT", `/api/chats/${chatId}/members/${userId}/role`, { role }),
+  renameChat: (chatId: string, name: string) => call<ChatDto>("PATCH", `/api/chats/${chatId}`, { name }),
+  leaveChat: (chatId: string) => call<void>("POST", `/api/chats/${chatId}/leave`),
   sync: (since?: string) => call<SyncResponse>("GET", `/api/sync${since ? `?since=${encodeURIComponent(since)}` : ""}`),
   receipts: (chatId: string, upTo: { deliveredUpTo?: string; readUpTo?: string }) =>
     call<ReceiptDto>("POST", `/api/chats/${chatId}/receipts`, upTo),

@@ -1,6 +1,7 @@
 import type { CatchUpResponse, ChatDto, PresenceDto, SuggestRepliesResponse, UserDto } from "@postbox/shared";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { handleOf } from "../handle";
+import { GroupInfo } from "./GroupInfo";
 import type { LocalMessage } from "../outbox";
 import { TYPING_EVERY_MS, describePresence, typingLabel } from "../presence";
 
@@ -16,6 +17,7 @@ export function ChatView({
   onRetry,
   onTyping = () => {},
   catchUp,
+  onLeft = () => {},
 }: {
   chat: ChatDto;
   me: UserDto;
@@ -26,6 +28,7 @@ export function ChatView({
   onSend: (body: string) => void;
   onRetry: (message: LocalMessage) => void;
   onTyping?: () => void;
+  onLeft?: () => void;
   /** Present when the server has "Catch me up" switched on. */
   catchUp?: {
     provider: string;
@@ -43,6 +46,7 @@ export function ChatView({
     { state: "loading" } | { state: "done"; result: CatchUpResponse } | { state: "error"; message: string } | null
   >(null);
   const [bannerHidden, setBannerHidden] = useState(false);
+  const [showInfo, setShowInfo] = useState(false);
   async function runCatchUp() {
     if (!catchUp) return;
     setBannerHidden(true);
@@ -136,11 +140,18 @@ export function ChatView({
       <header>
         <div className="row spread">
           <h2>{chat.title}</h2>
-          {catchUp && (
-            <button className="link small" onClick={() => void runCatchUp()} disabled={summary?.state === "loading"}>
-              ✨ Catch me up
-            </button>
-          )}
+          <span className="row">
+            {catchUp && (
+              <button className="link small" onClick={() => void runCatchUp()} disabled={summary?.state === "loading"}>
+                ✨ Catch me up
+              </button>
+            )}
+            {chat.kind === "group" && (
+              <button className="link small" onClick={() => setShowInfo((v) => !v)} aria-expanded={showInfo}>
+                Group info
+              </button>
+            )}
+          </span>
         </div>
         {status ? (
           <div className={`small ${typingNames.length ? "typing" : "muted"}`} aria-live="polite">
@@ -154,6 +165,9 @@ export function ChatView({
           <div className="muted small">Not joined yet: {invited.map(handleOf).join(", ")}</div>
         )}
       </header>
+      {showInfo && chat.kind === "group" && (
+        <GroupInfo chat={chat} me={me} onClose={() => setShowInfo(false)} onLeft={onLeft} />
+      )}
       {catchUp && !bannerHidden && !summary && catchUp.unreadAtOpen >= 3 && (
         <div className="catchup-banner">
           <span>{catchUp.unreadAtOpen} new messages</span>
@@ -187,6 +201,13 @@ export function ChatView({
       <div className="messages">
         {messages.length === 0 && <p className="muted center">Say hello 👋</p>}
         {messages.map((m) => {
+          if (m.kind === "system") {
+            return (
+              <div key={m.id} className="system-message" role="note">
+                {m.body}
+              </div>
+            );
+          }
           const mine = m.senderId === me.id;
           return (
             <div key={m.id} className={`bubble ${mine ? "mine" : ""} ${m.status ?? ""}`}>

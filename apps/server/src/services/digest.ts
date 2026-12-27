@@ -102,7 +102,7 @@ export class DigestService {
       const shown = msgs.slice(-LINES_PER_CHAT);
       chats.push({
         title,
-        lines: shown.map((m) => `${senders.get(m.senderId) ?? "Someone"}: ${truncate(m.body)}`),
+        lines: shown.map((m) => (m.kind === "system" ? truncate(m.body) : `${senders.get(m.senderId) ?? "Someone"}: ${truncate(m.body)}`)),
         more: msgs.length - shown.length,
         replyTo: this.opts.replyAddress?.(user.id, chatId),
       });

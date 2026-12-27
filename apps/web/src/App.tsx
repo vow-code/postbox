@@ -116,6 +116,11 @@ function Messenger({
         upsertChat(e.chat);
         void loadPresence(); // new people to know about
       }
+      if (e.type === "chat.updated") setChats((list) => list.map((c) => (c.id === e.chat.id ? { ...e.chat, lastMessage: c.lastMessage && e.chat.lastMessage && c.lastMessage.id > e.chat.lastMessage.id ? c.lastMessage : e.chat.lastMessage } : c)));
+      if (e.type === "chat.removed") {
+        setChats((list) => list.filter((c) => c.id !== e.chatId));
+        if (activeRef.current === e.chatId) setActiveId(null);
+      }
       if (e.type === "presence.updated") setPresence((all) => ({ ...all, [e.presence.userId]: e.presence }));
       if (e.type === "typing") {
         const until = Date.now() + TYPING_TTL_MS;
@@ -379,6 +384,10 @@ function Messenger({
               onTyping={() => realtime.current?.send({ type: "typing", chatId: active.id })}
               onSend={(body) => void sendMessage(active.id, body)}
               onRetry={(m) => void sendMessage(active.id, m.body, m.clientId!)}
+              onLeft={() => {
+                setChats((list) => list.filter((c) => c.id !== active.id));
+                setActiveId(null);
+              }}
             />
           </ErrorBoundary>
         ) : (

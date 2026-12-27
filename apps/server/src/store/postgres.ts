@@ -208,9 +208,43 @@ export class PostgresStore implements Store {
         const [existing] = await tx.select().from(chats).where(eq(chats.directKey, chat.directKey!)).limit(1);
         return existing!;
       }
-      await tx.insert(chatMembers).values(memberIds.map((userId) => ({ chatId: row.id, userId })));
+      await tx.insert(chatMembers).values(
+        memberIds.map((userId) => ({ chatId: row.id, userId, role: userId === chat.createdBy ? ("admin" as const) : ("member" as const) })),
+      );
       return row;
     });
+  }
+
+  async listMembers(chatId: string) {
+    return this.db
+      .select({ userId: chatMembers.userId, role: chatMembers.role })
+      .from(chatMembers)
+      .where(eq(chatMembers.chatId, chatId))
+      .orderBy(asc(chatMembers.joinedAt), asc(chatMembers.userId));
+  }
+
+  async addMembers(chatId: string, userIds: string[]) {
+    if (!userIds.length) return [];
+    const rows = await this.db
+      .insert(chatMembers)
+      .values(userIds.map((userId) => ({ chatId, userId })))
+      .onConflictDoNothing()
+      .returning({ userId: chatMembers.userId });
+    return rows.map((r) => r.userId);
+  }
+
+  async removeMember(chatId: string, userId: string) {
+    await this.db.delete(chatMembers).where(and(eq(chatMembers.chatId, chatId), eq(chatMembers.userId, userId)));
+  }
+
+  async setRole(chatId: string, userId: string, role: "admin" | "member") {
+    await this.db.update(chatMembers).set({ role }).where(and(eq(chatMembers.chatId, chatId), eq(chatMembers.userId, userId)));
+  }
+
+  async renameChat(chatId: string, name: string) {
+    const [row] = await this.db.update(chats).set({ name }).where(eq(chats.id, chatId)).returning();
+    if (!row) throw new Error(`No chat ${chatId}`);
+    return row;
   }
 
   async findDirectChat(directKey: string) {

@@ -106,6 +106,13 @@ export const SyncQuery = z.object({
 });
 export type SyncQuery = z.infer<typeof SyncQuery>;
 
+export const AddMembersBody = z.object({ to: z.array(z.string().trim().min(1)).min(1).max(256) });
+export type AddMembersBody = z.infer<typeof AddMembersBody>;
+export const RenameChatBody = z.object({ name: z.string().trim().min(1, "Give the group a name").max(60) });
+export type RenameChatBody = z.infer<typeof RenameChatBody>;
+export const SetRoleBody = z.object({ role: z.enum(["admin", "member"]) });
+export type SetRoleBody = z.infer<typeof SetRoleBody>;
+
 /** Ask for a summary of a chat since a message (usually your read marker when you opened it). */
 export const CatchUpBody = z.object({
   since: z.string().min(1).max(64).optional(),
@@ -160,6 +167,8 @@ export interface MessageDto {
   createdAt: string;
   /** The sender's own id for this message, used to match a pending message with the saved one. */
   clientId: string | null;
+  /** "system" for group events (added, removed, left, renamed); the body is then a description. */
+  kind: "user" | "system";
 }
 
 /** How far one member has received and read a chat (message ids; ids sort by time). */
@@ -212,6 +221,8 @@ export interface ChatDto {
   receipts: ReceiptDto[];
   /** Messages from others after your read marker. */
   unreadCount: number;
+  /** Group admins' ids. Admins can add and remove people, rename, and make others admins. */
+  admins: string[];
 }
 
 /** Signing in sets an httpOnly session cookie; the body only carries the user. */
@@ -245,6 +256,10 @@ export type ServerEvent =
   | { type: "user.updated"; user: UserDto }
   /** A contact came online or went offline. */
   | { type: "presence.updated"; presence: PresenceDto }
+  /** A chat changed (members, name, admins); replaces the client's copy. */
+  | { type: "chat.updated"; chat: ChatDto }
+  /** You were removed from a chat, or left it on another device. */
+  | { type: "chat.removed"; chatId: string }
   /** Someone is typing in a chat. Not stored; it expires on the client after a few seconds. */
   | { type: "typing"; chatId: string; userId: string };
 
